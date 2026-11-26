@@ -1,6 +1,8 @@
 import { z } from 'zod';
+import {isIP} from 'node:net';
 
 const schema = z.object({
+  PUBLIC_WEB_ORIGIN:z.url().refine(v=>{const u=new URL(v);return u.protocol==='https:'&&!u.username&&!u.password&&!u.search&&!u.hash&&u.pathname==='/'&&u.hostname.includes('.')&&!isIP(u.hostname.replace(/^\[|\]$/g,''))&&!/\.(?:local|localhost|internal)$/.test(u.hostname);}).optional(),
   TELEGRAM_BOT_TOKEN: z.string().regex(/^\d+:[A-Za-z0-9_-]+$/),
   API_BASE_URL: z.url().refine((value) => {
     const url = new URL(value);

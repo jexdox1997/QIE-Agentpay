@@ -22,8 +22,10 @@ export class InvoiceService {
     const anchor = '0x' + BigInt(quote.blockNumber).toString(16);
     return { quote, anchor, backend: await probeProvider({request:(method, params)=>this.chain.provider.send(method,params)}, quote.transaction, anchor) };
   }
-  constructor(readonly chain: InvoiceChain, readonly store: InvoiceStore, readonly webOrigin: string, readonly experimentalLocalCompatibility=false) {}
+  constructor(readonly chain: InvoiceChain, readonly store: InvoiceStore, readonly webOrigin: string, readonly experimentalLocalCompatibility=false,
+    readonly preparationPolicy={globalLimit:10000,merchantLimit:100,retentionSeconds:7*86400}) {}
   config() { return { chainId: this.chain.chainId, contractAddress: this.chain.contractAddress,
+    publicWebOrigin:this.webOrigin,
     runtimeHash: contractRuntimeHash, confirmations: this.chain.confirmations, startBlock:this.chain.startBlock, abi: contractAbi,
     experimentalLocalCompatibility:this.chain.chainId===31337&&this.experimentalLocalCompatibility }; }
   message(invoice: PreparedInvoice) {
@@ -41,7 +43,7 @@ export class InvoiceService {
       amountWei: parseEther(value.amount).toString(), description: value.description, expiresAt: value.expiresAt,
       chainId: this.chain.chainId, contractAddress: this.chain.contractAddress, chatId: value.notificationChatId ?? null,
       subscription: randomBytes(32).toString('hex'), notificationAuthorized: false };
-    this.store.insert(invoice);
+    this.store.insertLimited(invoice,this.preparationPolicy.globalLimit,this.preparationPolicy.merchantLimit);
     return this.prepared(invoice);
   }
   prepared(invoice: PreparedInvoice) {
@@ -69,6 +71,7 @@ export class InvoiceService {
     if (prepared && (current.merchant !== prepared.merchant || current.amountWei !== prepared.amountWei || current.expiresAt !== prepared.expiresAt)) {
       throw new ApiError(409, 'INVOICE_MISMATCH', 'On-chain invoice does not match the local preparation.');
     }
+    if(prepared)this.store.markVerified(id);
     return { invoiceId: id, ...current, amount: formatEther(BigInt(current.amountWei!)),
       description: prepared?.description ?? null, chainId: this.chain.chainId, contractAddress: this.chain.contractAddress,
       confirmed: true, notificationMessage: prepared?.chatId && !prepared.notificationAuthorized ? this.message(prepared) : null,
@@ -76,11 +79,14 @@ export class InvoiceService {
       paymentUrl: `${this.webOrigin}/wallet/#${id}`, transactions: prepared ? await this.transactions(prepared, current) : [] };
   }
   async transactions(prepared: PreparedInvoice, current?: Awaited<ReturnType<InvoiceChain['snapshot']>>) {
-    return Promise.all(this.store.transactions(prepared.invoiceId).map(async tx => {
+    const result=[];
+    // Do not fan out all stored hints against the shared RPC concurrency budget.
+    for(const tx of this.store.transactions(prepared.invoiceId)){
       const proof = tx.kind === 'create' ? current?.creation : current?.payment;
-      if (proof?.transactionHash.toLowerCase() === tx.hash) return { ...tx, status: 'confirmed', ...proof };
-      return this.chain.transaction(prepared.invoiceId, prepared.merchant, prepared.amountWei, tx.hash, tx.kind);
-    }));
+      result.push(proof?.transactionHash.toLowerCase()===tx.hash?{...tx,status:'confirmed',...proof}:
+        await this.chain.transaction(prepared.invoiceId,prepared.merchant,prepared.amountWei,tx.hash,tx.kind));
+    }
+    return result;
   }
   async payment(id: unknown) {
     const invoice = await this.read(id);
@@ -91,9 +97,22 @@ export class InvoiceService {
   async submit(idInput: unknown, input: unknown) {
     const id = valid(invoiceId, idInput);
     const value = valid(z.object({ hash, kind: z.enum(['create', 'pay']) }).strict(), input);
-    if (!this.store.get(id)) throw new ApiError(404, 'INVOICE_NOT_FOUND', 'Prepare this invoice before tracking a submitted transaction.');
+    const prepared=this.store.get(id);
+    if (!prepared) throw new ApiError(404, 'INVOICE_NOT_FOUND', 'Prepare this invoice before tracking a submitted transaction.');
+    if(prepared.chainId!==this.chain.chainId||prepared.contractAddress!==this.chain.contractAddress)throw new ApiError(409,'DEPLOYMENT_CHANGED','Preparation belongs to another deployment.');
+    if(!await this.chain.validateHint(id,prepared.merchant,prepared.amountWei,prepared.expiresAt,value.hash,value.kind))return{status:'submitted_unverified',confirmed:false,tracked:false};
     this.store.submit(id, value.hash, value.kind);
-    return { status: 'submitted_unverified', confirmed: false };
+    return { status: 'submitted_unverified', confirmed: false,tracked:true };
+  }
+  async cleanup(input:unknown){
+    const {after}=valid(z.object({after:invoiceId.optional()}).strict(),input);
+    const before=Math.floor(Date.now()/1000)-this.preparationPolicy.retentionSeconds;
+    const candidates=this.store.cleanupCandidates(before,after??'',10);let removed=0;
+    for(const item of candidates){
+      if(item.chainId!==this.chain.chainId||item.contractAddress!==this.chain.contractAddress)continue;
+      if(await this.chain.absentForCleanup(item.invoiceId,item.expiresAt)&&this.store.deleteAbandoned(item.invoiceId,before))removed++;
+    }
+    return{examined:candidates.length,removed,nextCursor:candidates.at(-1)?.invoiceId??null};
   }
   async estimate(id: unknown, input: unknown) {
     const { kind, from } = valid(z.object({ kind: z.enum(['create','pay']), from: address }).strict(), input);
@@ -109,6 +128,7 @@ export class InvoiceService {
         from, to: this.chain.contractAddress, chainId: this.chain.chainId, data, value: kind === 'create' ? '0' : invoice.amountWei!,
       });
     } catch (error) {
+      if(error instanceof ApiError)throw error;
       if (error instanceof FeeDiagnosticError) throw new ApiError(502, 'TRANSACTION_ESTIMATE_FAILED', error.message);
       throw new ApiError(502, 'TRANSACTION_ESTIMATE_FAILED', 'Read-only transaction estimation failed; details withheld.');
     }

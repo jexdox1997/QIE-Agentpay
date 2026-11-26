@@ -15,7 +15,12 @@
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test test/*.test.ts",
-    "check": "npm run typecheck && npm test && npm run build"
+    "check": "npm run typecheck && npm test && npm run build",
+    "start:cloud": "node dist/cloud-server.js",
+    "db:backup": "node dist/storage-cli.js backup",
+    "db:restore": "node dist/storage-cli.js restore",
+    "db:verify": "node dist/storage-cli.js verify",
+    "db:inspect": "node dist/storage-cli.js inspect"
   },
   "dependencies": {
     "dotenv": "^18.0.10",

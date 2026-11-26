@@ -11,6 +11,8 @@ apps/api/data/
 *.sqlite-shm
 *.sqlite-wal
 *.sqlite-journal
+*.sqlite.manifest.json
+*.sqlite.partial-*
 *.sqlite3
 *.sqlite3-*
 *.db

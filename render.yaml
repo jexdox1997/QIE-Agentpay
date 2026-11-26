@@ -1,0 +1,148 @@
+{
+  "services": [
+    {
+      "runtime": "node",
+      "plan": "starter",
+      "region": "frankfurt",
+      "numInstances": 1,
+      "repo": "https://github.com/jexdox1997/QIE-Agentpay",
+      "branch": "main",
+      "autoDeployTrigger": "off",
+      "type": "web",
+      "name": "qie-agentpay-testnet-api",
+      "buildCommand": "node scripts/cloud-build.mjs api",
+      "startCommand": "npm --prefix apps/api run start:cloud",
+      "healthCheckPath": "/health",
+      "disk": {
+        "name": "qie-agentpay-testnet-data",
+        "mountPath": "/var/data",
+        "sizeGB": 1
+      },
+      "envVars": [
+        {
+          "key": "BOT_API_TOKEN",
+          "sync": false
+        },
+        {
+          "key": "PUBLIC_WEB_ORIGIN",
+          "sync": false
+        },
+        {
+          "key": "NODE_VERSION",
+          "value": "24.22.1"
+        },
+        {
+          "key": "NODE_ENV",
+          "value": "production"
+        },
+        {
+          "key": "PERSISTENT_DATA_DIR",
+          "value": "/var/data"
+        },
+        {
+          "key": "INVOICE_DB_PATH",
+          "value": "/var/data/invoices-testnet.sqlite"
+        },
+        {
+          "key": "CLOUD_MAINTENANCE",
+          "value": "true"
+        },
+        {
+          "key": "CLOUD_ALLOW_EMPTY_DATABASE",
+          "value": "false"
+        },
+        {
+          "key": "TRUST_PROXY_CIDRS",
+          "sync": false
+        },
+        {
+          "key": "INTERNAL_API_CIDRS",
+          "value": ""
+        },
+        {
+          "key": "QIE_RPC_URL",
+          "value": "https://rpc4testnet.qie.digital/"
+        },
+        {
+          "key": "RPC_TIMEOUT_MS",
+          "value": "3000"
+        },
+        {
+          "key": "OPERATION_TIMEOUT_MS",
+          "value": "20000"
+        },
+        {
+          "key": "MAX_RPC_CONCURRENCY",
+          "value": "8"
+        },
+        {
+          "key": "MAX_ACTIVE_OPERATIONS",
+          "value": "16"
+        },
+        {
+          "key": "MAX_RPC_CALLS_PER_OPERATION",
+          "value": "120"
+        }
+      ]
+    },
+    {
+      "runtime": "node",
+      "plan": "starter",
+      "region": "frankfurt",
+      "numInstances": 1,
+      "repo": "https://github.com/jexdox1997/QIE-Agentpay",
+      "branch": "main",
+      "autoDeployTrigger": "off",
+      "type": "worker",
+      "name": "qie-agentpay-testnet-bot",
+      "buildCommand": "node scripts/cloud-build.mjs bot",
+      "startCommand": "npm --prefix apps/bot run start:cloud",
+      "envVars": [
+        {
+          "key": "BOT_API_TOKEN",
+          "fromService": {
+            "type": "web",
+            "name": "qie-agentpay-testnet-api",
+            "envVarKey": "BOT_API_TOKEN"
+          }
+        },
+        {
+          "key": "PUBLIC_WEB_ORIGIN",
+          "fromService": {
+            "type": "web",
+            "name": "qie-agentpay-testnet-api",
+            "envVarKey": "PUBLIC_WEB_ORIGIN"
+          }
+        },
+        {
+          "key": "NODE_VERSION",
+          "value": "24.22.1"
+        },
+        {
+          "key": "NODE_ENV",
+          "value": "production"
+        },
+        {
+          "key": "API_BASE_URL",
+          "sync": false
+        },
+        {
+          "key": "TELEGRAM_BOT_TOKEN",
+          "sync": false
+        },
+        {
+          "key": "CLOUD_POLLING_ENABLED",
+          "value": "false"
+        },
+        {
+          "key": "CLOUD_PRIVATE_API_HTTP",
+          "value": "false"
+        },
+        {
+          "key": "API_TIMEOUT_MS",
+          "value": "25000"
+        }
+      ]
+    }
+  ]
+}

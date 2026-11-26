@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ApiError } from '../errors.js';
+import {defaultRpcLimiter,type RpcLimiter} from '../security.js';
 
 // Deliberately closed allowlist: this transport cannot submit or sign transactions.
 type ReadMethod = 'eth_chainId' | 'eth_getBalance';
@@ -14,9 +15,12 @@ export const quantitySchema = z.string().max(66).regex(/^0x(?:0|[1-9a-fA-F][0-9a
 export class ReadRpcClient {
   private nextId = 0;
 
-  constructor(private readonly url: string, private readonly fetcher: typeof fetch = fetch) {}
+  constructor(private readonly url: string, private readonly fetcher: typeof fetch = fetch,private readonly limiter:RpcLimiter=defaultRpcLimiter) {}
 
   async request(method: ReadMethod, params: readonly string[], signal: AbortSignal): Promise<unknown> {
+    return this.limiter.run(()=>this.perform(method,params,signal));
+  }
+  private async perform(method:ReadMethod,params:readonly string[],signal:AbortSignal):Promise<unknown>{
     if (method !== 'eth_chainId' && method !== 'eth_getBalance') {
       throw new ApiError(500, 'RPC_METHOD_FORBIDDEN', 'RPC method is not permitted.');
     }

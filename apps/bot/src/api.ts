@@ -23,7 +23,7 @@ const timeout = 'The QIE service took too long to respond. Please try again.';
 const invalidResponse = 'The QIE service returned an unexpected response. Please try again later.';
 
 export class ApiClient {
-  constructor(private readonly baseUrl: string, private readonly timeoutMs = 7000, private readonly fetcher: typeof fetch = fetch, private readonly botToken?: string,private readonly expectedChainId?:31337|1983) {}
+  constructor(private readonly baseUrl: string, private readonly timeoutMs = 7000, private readonly fetcher: typeof fetch = fetch, private readonly botToken?: string,private readonly expectedChainId?:31337|1983,private readonly publicWebOrigin?:string) {}
 
   private async get<T>(path: string, schema: z.ZodType<T>, body?: unknown): Promise<T> {
     const controller = new AbortController();
@@ -93,7 +93,8 @@ export class ApiClient {
     if (value.invoiceId !== input.toLowerCase()) throw new UserError(invalidResponse);
     return value;
   }
-  signingLink(id: string) { return new URL(`/wallet/#${id}`, this.baseUrl).href; }
+  signingLink(id: string) { if(!/^0x[0-9a-f]{64}$/.test(id))throw new UserError('Invalid invoice link.');return new URL(`/wallet/#${id}`, this.publicWebOrigin??this.baseUrl).href; }
+  pollingLease(action:'acquire'|'renew'|'release',owner:string){return this.get('/internal/bot-lease/'+action,z.object({owned:z.boolean(),ttlMs:z.literal(120000)}),{owner});}
   claimNotifications() { return this.get('/internal/notifications/claim', z.object({ notifications: z.array(z.object({
     invoiceId: z.string().regex(/^0x[0-9a-f]{64}$/), chatId: z.string().regex(/^[1-9][0-9]{0,19}$/), text: z.string().max(2000),
   })) }), {}); }

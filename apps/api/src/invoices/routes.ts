@@ -3,9 +3,11 @@ import { timingSafeEqual } from 'node:crypto';
 import { ApiError } from '../errors.js';
 import { InvoiceService } from './service.js';
 import { invoiceId, valid } from './validation.js';
+import {ApiSecurity} from '../security.js';
+import {z} from 'zod';
 
-export function invoiceRoutes(service: InvoiceService, botToken: string | undefined) {
-  const router = express.Router();
+export function invoiceRoutes(service: InvoiceService, botToken: string | undefined,security=new ApiSecurity()) {
+  const router = express.Router({caseSensitive:true,strict:true});
   const trusted = (req: Request) => {
     const actual = Buffer.from(req.headers.authorization ?? ''); const expected = Buffer.from(`Bearer ${botToken ?? ''}`);
     return !!botToken && actual.length === expected.length && timingSafeEqual(actual, expected);
@@ -25,17 +27,23 @@ export function invoiceRoutes(service: InvoiceService, botToken: string | undefi
   });
   router.use(express.json({ limit: '8kb', strict: true }));
   router.get('/api/invoice-config', (_req, res) => res.json(service.config()));
-  router.post('/api/invoices/prepare', async (req, res) => res.status(201).json(await service.prepare(req.body, trusted(req))));
-  router.get('/api/invoices/:invoiceId', async (req, res) => res.json(await service.read(req.params.invoiceId)));
-  router.get('/api/invoices/:invoiceId/status', async (req, res) => res.json(await service.read(req.params.invoiceId)));
-  router.get('/api/invoices/:invoiceId/payment', async (req, res) => res.json(await service.payment(req.params.invoiceId)));
-  router.post('/api/invoices/:invoiceId/estimate', async (req, res) => res.json(await service.estimate(req.params.invoiceId, req.body)));
-  router.post('/api/invoices/:invoiceId/provider-diagnostics', async (req, res) => res.json(await service.providerDiagnostics(req.params.invoiceId, req.body)));
-  router.post('/api/invoices/:invoiceId/local-compatibility', async (req, res) => res.json(await service.localCompatibility(req.params.invoiceId, req.body)));
-  router.post('/api/invoices/:invoiceId/transactions', async (req, res) => res.status(202).json(await service.submit(req.params.invoiceId, req.body)));
-  router.post('/api/invoices/:invoiceId/authorize-notifications', async (req, res) => res.json(await service.authorize(req.params.invoiceId, req.body)));
+  router.post('/api/invoices/prepare', security.endpoint(req=>service.prepare(req.body,trusted(req)),201));
+  router.get('/api/invoices/:invoiceId', security.endpoint(req=>service.read(req.params.invoiceId)));
+  router.get('/api/invoices/:invoiceId/status', security.endpoint(req=>service.read(req.params.invoiceId)));
+  router.get('/api/invoices/:invoiceId/payment', security.endpoint(req=>service.payment(req.params.invoiceId)));
+  router.post('/api/invoices/:invoiceId/estimate', security.endpoint(req=>service.estimate(req.params.invoiceId,req.body)));
+  router.post('/api/invoices/:invoiceId/provider-diagnostics', security.endpoint(req=>service.providerDiagnostics(req.params.invoiceId,req.body)));
+  router.post('/api/invoices/:invoiceId/local-compatibility', security.endpoint(req=>service.localCompatibility(req.params.invoiceId,req.body)));
+  router.post('/api/invoices/:invoiceId/transactions', security.endpoint(req=>service.submit(req.params.invoiceId,req.body),202));
+  router.post('/api/invoices/:invoiceId/authorize-notifications', security.endpoint(req=>service.authorize(req.params.invoiceId,req.body)));
   router.use('/internal', (req, _res, next) => trusted(req) ? next() : next(new ApiError(403, 'BOT_AUTH_REQUIRED', 'Trusted bot authentication required.')));
-  router.post('/internal/notifications/claim', async (_req, res) => res.json(await service.claimNotifications()));
+  router.post('/internal/notifications/claim', security.endpoint(()=>service.claimNotifications()));
+  router.post('/internal/preparations/cleanup',security.endpoint(req=>service.cleanup(req.body)));
+  for(const action of ['acquire','renew','release']as const)router.post('/internal/bot-lease/'+action,security.endpoint(req=>{
+    const {owner}=valid(z.object({owner:z.uuid()}).strict(),req.body);
+    if(!service.store.lease(owner,action))throw new ApiError(409,'POLLER_LEASE_BUSY','Polling ownership is unavailable.');
+    return{owned:action!=='release',ttlMs:120000};
+  }));
   router.post('/internal/notifications/:invoiceId/ack', (req, res) => {
     service.store.ack(valid(invoiceId, req.params.invoiceId)); res.json({ acknowledged: true });
   });

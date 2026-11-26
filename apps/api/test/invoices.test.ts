@@ -56,6 +56,7 @@ test('invalid values, private-key fields, expired preparations and untrusted sub
 });
 test('missing invoices, submitted hashes and prepared expiry never become confirmed payments', async () => {
   const f=fixture(); const created=await f.service.prepare(f.body,false);
+  f.chain.provider.getTransaction=async()=>null;
   const hash='0x'+'ab'.repeat(32);
   const response=await request(f.app).post(`/api/invoices/${created.invoiceId}/transactions`).send({hash,kind:'pay'}).expect(202);
   assert.equal(response.body.confirmed,false);

@@ -1,9 +1,20 @@
 import { z } from 'zod';
+import {proxyCidrs} from './security.js';
 
 export const QIE_CHAIN_ID = 1983;
 export const QIE_RPC_URL = 'https://rpc4testnet.qie.digital/';
 
 const environmentSchema = z.object({
+  NODE_ENV:z.enum(['development','test','production']).default('development'),
+  TRUST_PROXY_CIDRS:z.string().default('').refine(value=>{try{proxyCidrs(value);return true;}catch{return false;}}),
+  INTERNAL_API_CIDRS:z.string().default('').refine(value=>{try{proxyCidrs(value);return true;}catch{return false;}}),
+  OPERATION_TIMEOUT_MS:z.coerce.number().int().min(100).max(30000).default(20000),
+  MAX_ACTIVE_OPERATIONS:z.coerce.number().int().min(1).max(64).default(16),
+  MAX_RPC_CONCURRENCY:z.coerce.number().int().min(1).max(32).default(8),
+  MAX_RPC_CALLS_PER_OPERATION:z.coerce.number().int().min(10).max(500).default(120),
+  PREPARATION_GLOBAL_QUOTA:z.coerce.number().int().min(1).max(100000).default(10000),
+  PREPARATION_MERCHANT_QUOTA:z.coerce.number().int().min(1).max(10000).default(100),
+  PREPARATION_RETENTION_DAYS:z.coerce.number().int().min(7).max(365).default(7),
   HOST: z.string().min(1).default('127.0.0.1'),
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   QIE_RPC_URL: z.url().refine((value) => {
@@ -26,5 +37,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     // Report field names only; never echo environment values.
     throw new Error(`Invalid configuration: ${parsed.error.issues.map((issue) => issue.path.join('.')).join(', ')}`);
   }
+  if(parsed.data.NODE_ENV==='production'&&!parsed.data.WEB_ORIGIN.startsWith('https://'))throw new Error('Production WEB_ORIGIN must use HTTPS.');
   return { ...parsed.data, QIE_RPC_URL: env.QIE_RPC_URL ?? (parsed.data.CHAIN_ID === 31337 ? 'http://127.0.0.1:8545' : QIE_RPC_URL) };
 }

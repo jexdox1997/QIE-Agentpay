@@ -2,6 +2,7 @@ import { Interface, getAddress, keccak256, type JsonRpcProvider, type Transactio
 import { contractAbi, contractRuntimeHash } from './abi.js';
 import { ApiError } from '../errors.js';
 import {guardInvoiceReads} from './read-errors.js';
+import {limitProvider,defaultRpcLimiter,type RpcLimiter} from '../security.js';
 
 export const invoiceInterface = new Interface(contractAbi);
 export type InvoiceProvider = Pick<JsonRpcProvider, 'getCode' | 'getBlockNumber' | 'getBlock' | 'call' | 'getLogs' | 'getTransactionReceipt' | 'getTransaction'> & {
@@ -16,9 +17,9 @@ export class InvoiceChain {
   private readonly receiptHints=new Map<string,string[]>();
   readonly contractAddress: string;
   constructor(readonly provider: InvoiceProvider, readonly chainId: 31337 | 1983, contractAddress: string,
-    readonly startBlock: number, readonly confirmations = 1, readonly runtimeHash = contractRuntimeHash) {
+    readonly startBlock: number, readonly confirmations = 1, readonly runtimeHash = contractRuntimeHash,limiter:RpcLimiter=defaultRpcLimiter) {
     this.contractAddress = getAddress(contractAddress);
-    this.provider=guardInvoiceReads(provider);
+    this.provider=guardInvoiceReads(limitProvider(provider,limiter));
     if (confirmations < 1 || !Number.isSafeInteger(startBlock) || startBlock < 0) throw new Error('Invalid invoice chain configuration');
   }
   async verify() {
@@ -109,5 +110,24 @@ export class InvoiceChain {
     if (!receipt) return { hash, kind, status: 'pending' };
     if (!(await this.canonical(receipt, await this.provider.getBlockNumber()))) return { hash, kind, status: 'confirming' };
     return { hash, kind, status: receipt.status === 0 ? 'failed' : 'mined_unverified' };
+  }
+  async validateHint(id:string,merchant:string,amountWei:string,expiresAt:number,hash:string,kind:'create'|'pay'){
+    await this.verify();
+    const tx=await this.provider.getTransaction(hash);
+    if(!tx)return false; // Wallet propagation lag: never consume a slot for an unknown hash.
+    const expected=invoiceInterface.encodeFunctionData(kind==='create'?'createInvoice':'payInvoice',kind==='create'?[id,merchant,amountWei,expiresAt]:[id]);
+    if(tx.hash?.toLowerCase()!==hash||tx.chainId!==BigInt(this.chainId)||tx.to?.toLowerCase()!==this.contractAddress.toLowerCase()||
+      tx.data.toLowerCase()!==expected.toLowerCase()||tx.value!==(kind==='create'?0n:BigInt(amountWei))||
+      (kind==='create'&&getAddress(tx.from)!==merchant))throw new ApiError(422,'INVALID_TRANSACTION_HINT','Transaction does not match the configured invoice.');
+    await this.verify();return true;
+  }
+  async absentForCleanup(id:string,expiresAt:number){
+    await this.verify();const latest=await this.provider.getBlock('latest');
+    if(!latest||latest.timestamp<=expiresAt)return false;
+    for(const blockTag of ['latest','pending']){
+      const [status]=invoiceInterface.decodeFunctionResult('getInvoiceStatus',await this.provider.call({to:this.contractAddress,data:invoiceInterface.encodeFunctionData('getInvoiceStatus',[id]),blockTag}));
+      if(status!==0n)return false;
+    }
+    await this.verify();return true;
   }
 }
