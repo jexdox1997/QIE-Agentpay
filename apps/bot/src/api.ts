@@ -3,10 +3,10 @@ import { z } from 'zod';
 
 export const addressSchema = z.string().regex(/^0x[0-9a-fA-F]{40}$/).refine(isAddress);
 // These contracts mirror apps/api/src/blockchain/service.ts and src/app.ts.
-const networkSchema = z.object({ name: z.literal('QIE Testnet'), chainId: z.literal(1983), currency: z.literal('QIE') });
+const networkSchema = z.object({ name: z.enum(['QIE Testnet', 'Hardhat Local']), chainId: z.union([z.literal(1983), z.literal(31337)]), currency: z.literal('QIE') });
 const balanceSchema = z.object({
   address: addressSchema,
-  chainId: z.literal(1983),
+  chainId: z.union([z.literal(1983), z.literal(31337)]),
   symbol: z.literal('QIE'),
   decimals: z.literal(18),
   balanceWei: z.string().max(78).regex(/^(0|[1-9][0-9]*)$/).refine((v) => /^(0|[1-9][0-9]*)$/.test(v) && v.length <= 78 && BigInt(v) < 2n ** 256n),
@@ -23,9 +23,9 @@ const timeout = 'The QIE service took too long to respond. Please try again.';
 const invalidResponse = 'The QIE service returned an unexpected response. Please try again later.';
 
 export class ApiClient {
-  constructor(private readonly baseUrl: string, private readonly timeoutMs = 7000, private readonly fetcher: typeof fetch = fetch) {}
+  constructor(private readonly baseUrl: string, private readonly timeoutMs = 7000, private readonly fetcher: typeof fetch = fetch, private readonly botToken?: string,private readonly expectedChainId?:31337|1983) {}
 
-  private async get<T>(path: string, schema: z.ZodType<T>): Promise<T> {
+  private async get<T>(path: string, schema: z.ZodType<T>, body?: unknown): Promise<T> {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<never>((_, reject) => {
@@ -36,21 +36,27 @@ export class ApiClient {
     });
     const operation = async () => {
       const response = await this.fetcher(new URL(path, this.baseUrl), {
-        method: 'GET', signal: controller.signal, redirect: 'error', headers: { accept: 'application/json' },
+        method: body === undefined ? 'GET' : 'POST', signal: controller.signal, redirect: 'error',
+        headers: { accept: 'application/json', ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+          ...(this.botToken ? { authorization: `Bearer ${this.botToken}` } : {}) },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
-      let body: unknown;
-      try { body = await response.json(); }
+      let responseBody: unknown;
+      try { responseBody = await response.json(); }
       catch { throw new UserError(response.ok ? invalidResponse : unavailable); }
       if (!response.ok) {
-        const parsed = errorSchema.safeParse(body);
+        const parsed = errorSchema.safeParse(responseBody);
         const code = parsed.success ? parsed.data.error.code : '';
         if (response.status === 504 || code === 'RPC_TIMEOUT') throw new UserError(timeout);
         if (code === 'RPC_CHAIN_MISMATCH') throw new UserError('The QIE service is connected to the wrong network. Please try again later.');
         if (code === 'INVALID_ADDRESS') throw new UserError('That wallet address is invalid. Use /balance followed by a public EVM address.');
+        if (['INVALID_INVOICE_INPUT', 'INVALID_EXPIRY'].includes(code)) throw new UserError('Invalid invoice input. Check the merchant address, decimal QIE amount, description and future expiry.');
+        if (code === 'INVOICE_NOT_FOUND') throw new UserError('Invoice not found. It may not have been created on chain yet.');
         throw new UserError(unavailable);
       }
-      const parsed = schema.safeParse(body);
+      const parsed = schema.safeParse(responseBody);
       if (!parsed.success) throw new UserError(invalidResponse);
+      if(this.expectedChainId!==undefined&&parsed.data&&typeof parsed.data==='object'&&'chainId'in parsed.data&&parsed.data.chainId!==this.expectedChainId)throw new UserError('The QIE service is connected to the wrong network. Please try again later.');
       return parsed.data;
     };
     try { return await Promise.race([operation(), deadline]); }
@@ -70,4 +76,39 @@ export class ApiClient {
     if (getAddress(result.address) !== address) throw new UserError(invalidResponse);
     return result;
   }
+
+  async prepareInvoice(merchant: string, amount: string, minutes: string, description: string, chatId: string) {
+    if (!addressSchema.safeParse(merchant).success || /^0x0{40}$/i.test(merchant) || !/^(0|[1-9][0-9]*)(\.[0-9]{1,18})?$/.test(amount) ||
+      amount.length > 80 || !/[1-9]/.test(amount) || !/^[1-9][0-9]{0,5}$/.test(minutes) || Number(minutes) > 525600 ||
+      !description.trim() || description.length > 240 || /[\x00-\x1f\x7f]/.test(description)) throw new UserError('Invalid invoice input. Use /invoice <merchantAddress> <amountQIE> <expiryMinutes> <description>.');
+    const result = await this.get('/api/invoices/prepare', invoiceSchema, { merchant: getAddress(merchant), amount,
+      description, expiresAt: Math.floor(Date.now() / 1000) + Number(minutes) * 60,
+      ...(this.botToken ? { notificationChatId: chatId } : {}) });
+    if (getAddress(result.merchant) !== getAddress(merchant) || result.status !== 'prepared' || result.confirmed) throw new UserError(invalidResponse);
+    return result;
+  }
+  async invoice(input: string, payment = false) {
+    if (!/^0x[0-9a-fA-F]{64}$/.test(input) || /^0x0{64}$/i.test(input)) throw new UserError('Use a valid bytes32 invoice ID. Never send private keys.');
+    const value = await this.get(`/api/invoices/${input.toLowerCase()}/${payment ? 'payment' : 'status'}`, invoiceSchema);
+    if (value.invoiceId !== input.toLowerCase()) throw new UserError(invalidResponse);
+    return value;
+  }
+  signingLink(id: string) { return new URL(`/wallet/#${id}`, this.baseUrl).href; }
+  claimNotifications() { return this.get('/internal/notifications/claim', z.object({ notifications: z.array(z.object({
+    invoiceId: z.string().regex(/^0x[0-9a-f]{64}$/), chatId: z.string().regex(/^[1-9][0-9]{0,19}$/), text: z.string().max(2000),
+  })) }), {}); }
+  ackNotification(id: string) { return this.get(`/internal/notifications/${id}/ack`, z.object({ acknowledged: z.literal(true) }), {}); }
 }
+
+const proof = z.object({ transactionHash: z.string().regex(/^0x[0-9a-fA-F]{64}$/), confirmations: z.number().int().min(1) });
+const invoiceSchema = z.object({
+  invoiceId: z.string().regex(/^0x[0-9a-f]{64}$/), merchant: addressSchema,
+  amount: z.string().regex(/^(0|[1-9][0-9]*)(\.[0-9]{1,18})?$/), amountWei: z.string().regex(/^[1-9][0-9]*$/).max(78),
+  description: z.string().max(240).nullable(), expiresAt: z.number().int().positive(),
+  chainId: z.union([z.literal(31337), z.literal(1983)]), contractAddress: addressSchema,
+  status: z.enum(['prepared', 'unpaid', 'paid', 'expired']), confirmed: z.boolean(),
+  creation: proof.optional(), payment: proof.optional(),
+  transactions: z.array(z.object({ hash: z.string().regex(/^0x[0-9a-fA-F]{64}$/), kind: z.enum(['create','pay']),
+    status: z.enum(['submitted_unverified','pending','confirming','failed','mined_unverified','unrelated','confirmed']) })).optional(),
+}).refine(v => v.amount === formatEther(BigInt(v.amountWei)) &&
+  (v.status === 'prepared' ? !v.confirmed && !v.payment : v.confirmed && !!v.creation && (v.status !== 'paid' || !!v.payment)));

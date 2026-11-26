@@ -8,6 +8,8 @@ const schema = z.object({
       !url.search && !url.hash && url.pathname === '/';
   }).default('http://127.0.0.1:3000'),
   API_TIMEOUT_MS: z.coerce.number().int().min(100).max(30000).default(7000),
+  BOT_API_TOKEN: z.string().min(32).optional(),
+  EXPECTED_CHAIN_ID:z.enum(['31337','1983']).optional().transform(value=>value===undefined?undefined:Number(value) as 31337|1983),
 });
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env) {

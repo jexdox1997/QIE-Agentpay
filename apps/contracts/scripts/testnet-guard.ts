@@ -5,10 +5,10 @@ export async function verifyQieChain(provider: ChainReader): Promise<void> {
   try {
     const id = await Promise.race([
       provider.send('eth_chainId', []),
-      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('RPC chain check timed out.')), 10000); }),
+      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(Object.assign(new Error('RPC chain check timed out.'), { code: 'QIE_CHAIN_TIMEOUT' })), 10000); }),
     ]);
     if (typeof id !== 'string' || !/^0x[0-9a-fA-F]+$/.test(id) || BigInt(id) !== 1983n) {
-      throw new Error('Deployment refused: expected QIE Testnet chain ID 1983.');
+      throw Object.assign(new Error('Deployment refused: expected QIE Testnet chain ID 1983.'), { code: 'QIE_CHAIN_MISMATCH' });
     }
   } finally { clearTimeout(timer); }
 }

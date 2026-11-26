@@ -8,6 +8,9 @@
   },
   "scripts": {
     "dev": "tsx watch src/main.ts",
+    "dev:local": "tsx src/local-main.ts",
+    "dev:testnet": "tsx src/testnet-main.ts",
+    "start:testnet": "node dist/testnet-main.js",
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/main.js",
     "typecheck": "tsc --noEmit",

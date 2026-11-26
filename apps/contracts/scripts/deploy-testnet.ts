@@ -1,39 +1,41 @@
 import { config } from 'dotenv';
 import { fileURLToPath } from 'node:url';
 import { artifacts } from 'hardhat';
-import { ContractFactory, FetchRequest, JsonRpcProvider, Wallet } from 'ethers';
-import { verifyQieChain, withVerifiedQie } from './testnet-guard.ts';
+import { Wallet, formatEther } from 'ethers';
+import { DeploymentFailure, deploymentReadiness, stage, executeDeploymentMode } from './deployment-readiness.ts';
+import { selectTestnetRpc } from './testnet-rpc.ts';
 
 config({ path: fileURLToPath(new URL('../.env', import.meta.url)), quiet: true });
 
 async function main() {
-  if (process.env.CONFIRM_QIE_TESTNET_DEPLOYMENT !== 'true') throw new Error('Deployment disabled.');
-  const url = new URL(process.env.QIE_TESTNET_RPC_URL ?? 'https://rpc1testnet.qie.digital/');
-  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) throw new Error('Invalid RPC URL.');
-  const request = new FetchRequest(url.href);
-  request.timeout = 10000;
-  const provider = new JsonRpcProvider(request, 1983, { batchMaxCount: 1, cacheTimeout: -1 });
+  const diagnostic = await stage('mode selection', () => {
+    const mode = process.env.QIE_TESTNET_DIAGNOSTIC;
+    if (mode !== undefined && mode !== 'true' && mode !== 'false') throw new Error();
+    return mode === 'true';
+  });
+  if (!diagnostic) await stage('deployment authorization', () => {
+    if (process.env.CONFIRM_QIE_TESTNET_DEPLOYMENT !== 'true') throw new Error();
+  });
+  const {provider,slot}=await stage('RPC configuration',()=>selectTestnetRpc());
   try {
-    await withVerifiedQie(provider, async () => {
-      const key = process.env.QIE_TESTNET_PRIVATE_KEY;
-      if (!key || !/^0x[0-9a-fA-F]{64}$/.test(key)) throw new Error('Missing or invalid deployment key.');
-      const signer = new Wallet(key, provider);
-      const artifact = await artifacts.readArtifact('QIEInvoicePayments');
-      const factory = new ContractFactory(artifact.abi, artifact.bytecode, signer);
-      await verifyQieChain(provider);
-      const contract = await factory.deploy({ chainId: 1983 });
-      const transaction = contract.deploymentTransaction();
-      if (!transaction) throw new Error('Missing deployment transaction.');
-      console.log(`QIE Testnet deployment submitted: ${transaction.hash}`);
-      const receipt = await transaction.wait(1, 120000);
-      if (!receipt || receipt.status !== 1) throw new Error('Deployment not confirmed.');
-      console.log(`QIEInvoicePayments: ${await contract.getAddress()} (chain 1983)`);
-    });
+    const ready = await deploymentReadiness(provider, () => process.env.QIE_TESTNET_PRIVATE_KEY,
+      async () => (await artifacts.readArtifact('QIEInvoicePayments')).bytecode);
+    console.log(`QIE Testnet ${diagnostic ? 'read-only diagnostic' : 'deployment readiness'} (chain 1983)`);
+    console.log(`Verified RPC selection: ${slot} (pinned; no automatic submission retries)`);
+    console.log(`Wallet: ${ready.address}; balance: ${formatEther(ready.balance)} QIE; pending nonce: ${ready.nonce}`);
+    console.log(`Transaction type: ${ready.tx.type}; estimated gas: ${ready.gas}; buffered gas: ${ready.gasLimit}`);
+    console.log(`Fee ceiling: ${ready.feePerGas} wei/gas; required with 20% gas buffer: ${formatEther(ready.requiredBalance)} QIE`);
+    console.log(`Sufficient funds: ${ready.sufficient ? 'YES' : 'NO'}`);
+    await executeDeploymentMode(diagnostic, provider, ready, () => process.env.CONFIRM_QIE_TESTNET_DEPLOYMENT === 'true', () => ({
+      sign: tx => new Wallet(process.env.QIE_TESTNET_PRIVATE_KEY!).signTransaction(tx),
+      broadcast: signed => provider.broadcastTransaction(signed),
+    }), line => console.log(line));
+    if (!ready.sufficient) process.exitCode = 1;
   } finally { provider.destroy(); }
 }
 
-void main().catch(() => {
-  // Never print provider errors, signed transactions, keys, or configuration values.
-  console.error('Testnet deployment stopped. Check opt-in, RPC chain 1983, local key configuration and testnet funds. If a hash was printed, inspect it before retrying.');
+void main().catch(error => {
+  console.error(error instanceof DeploymentFailure ? error.message : 'Testnet operation stopped: unexpected local failure; details withheld.');
+  console.error('No automatic retry. If failure occurred during submission or confirmation, inspect wallet history and any submitted hash before retrying.');
   process.exitCode = 1;
 });

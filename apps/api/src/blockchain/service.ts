@@ -7,7 +7,7 @@ import { quantitySchema, ReadRpcClient } from './rpc.js';
 const addressSchema = z.string().regex(/^0x[0-9a-fA-F]{40}$/).refine(isAddress);
 
 export class BlockchainService {
-  constructor(private readonly rpc: ReadRpcClient, private readonly timeoutMs: number) {}
+  constructor(private readonly rpc: ReadRpcClient, private readonly timeoutMs: number, private readonly chainId: number = QIE_CHAIN_ID) {}
 
   private async bounded<T>(operation: (signal: AbortSignal) => Promise<T>): Promise<T> {
     const controller = new AbortController();
@@ -32,15 +32,15 @@ export class BlockchainService {
   private async verifyChain(signal: AbortSignal): Promise<void> {
     const parsed = quantitySchema.safeParse(await this.rpc.request('eth_chainId', [], signal));
     if (!parsed.success) throw new ApiError(502, 'RPC_INVALID_RESPONSE', 'QIE RPC returned an invalid chain ID.');
-    if (BigInt(parsed.data) !== BigInt(QIE_CHAIN_ID)) {
-      throw new ApiError(502, 'RPC_CHAIN_MISMATCH', 'QIE RPC is not connected to the required chain (1983).');
+    if (BigInt(parsed.data) !== BigInt(this.chainId)) {
+      throw new ApiError(502, 'RPC_CHAIN_MISMATCH', 'QIE RPC is not connected to the configured chain.');
     }
   }
 
   async network() {
     return this.bounded(async (signal) => {
       await this.verifyChain(signal);
-      return { name: 'QIE Testnet', chainId: QIE_CHAIN_ID, currency: 'QIE' };
+      return { name: this.chainId === 31337 ? 'Hardhat Local' : 'QIE Testnet', chainId: this.chainId, currency: 'QIE' };
     });
   }
 
@@ -58,7 +58,7 @@ export class BlockchainService {
       // Recheck before exposing the result; never rely on a cached network detection.
       await this.verifyChain(signal);
       const wei = BigInt(parsed.data);
-      return { address, chainId: QIE_CHAIN_ID, symbol: 'QIE', decimals: 18, balanceWei: wei.toString(), balance: formatEther(wei) };
+      return { address, chainId: this.chainId, symbol: 'QIE', decimals: 18, balanceWei: wei.toString(), balance: formatEther(wei) };
     });
   }
 }

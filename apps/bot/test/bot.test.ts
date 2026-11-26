@@ -8,18 +8,18 @@ const address = '0x0000000000000000000000000000000000000001';
 const network = { name: 'QIE Testnet', chainId: 1983, currency: 'QIE' };
 const balance = { address, chainId: 1983, symbol: 'QIE', decimals: 18, balanceWei: '1000000000000000001', balance: '1.000000000000000001' };
 
-function fixture(reply: (url: string, signal: AbortSignal) => Response | Promise<Response> = (url) => Response.json(url.endsWith('/api/network') ? network : balance), timeout = 1000) {
+function fixture(reply: (url: string, signal: AbortSignal) => Response | Promise<Response> = (url) => Response.json(url.endsWith('/api/network') ? network : balance), timeout = 1000,expectedChainId?:31337|1983) {
   const calls: string[] = [];
   const replies: string[] = [];
   const api = new ApiClient('http://127.0.0.1:3000', timeout, async (url, init) => {
-    assert.equal(init?.method, 'GET');
-    assert.equal(init.body, undefined);
+    assert.equal(init?.method, String(url).endsWith('/api/invoices/prepare') ? 'POST' : 'GET');
+    if(init.method === 'GET') assert.equal(init.body, undefined);
     assert.ok(init.signal);
     calls.push(String(url));
     return reply(String(url), init.signal);
   });
   // Dummy fixture only; no live Telegram credentials or Telegram requests.
-  const bot = createBot('123:fixture', api);
+  const bot = createBot('123:fixture', api,expectedChainId);
   bot.botInfo = { id: 123, is_bot: true, first_name: 'QIE AgentPay', username: 'QIEAgentPayBot', can_join_groups: true, can_read_all_group_messages: false, supports_inline_queries: false };
   bot.context.reply = async (text) => {
     replies.push(String(text));
@@ -43,7 +43,7 @@ test('start, help and invoice work without backend calls', async () => {
   assert.match(await send('/start'), /non-custodial/);
   const help = await send('/help');
   for (const command of ['/start', '/help', '/network', '/balance', '/invoice']) assert.ok(help.includes(command));
-  assert.match(await send('/invoice'), /coming soon/);
+  assert.match(await send('/invoice'), /Usage:/);
   assert.equal(calls.length, 0);
 });
 
@@ -152,4 +152,39 @@ test('configuration validates fields without exposing their values', () => {
   for (const env of [{}, { TELEGRAM_BOT_TOKEN: 'secret-invalid-value' }, { TELEGRAM_BOT_TOKEN: '123:fixture', API_BASE_URL: 'file:///tmp/x' }, { TELEGRAM_BOT_TOKEN: '123:fixture', API_BASE_URL: 'https://user:secret@example.com' }, { TELEGRAM_BOT_TOKEN: '123:fixture', API_TIMEOUT_MS: '0' }]) {
     assert.throws(() => loadConfig(env), (error: unknown) => error instanceof Error && error.message.includes('Invalid bot configuration') && !error.message.includes('secret-invalid-value'));
   }
+});
+
+const invoiceFixture = {invoiceId:'0x'+'ab'.repeat(32),merchant:address,amount:'1.0',amountWei:'1000000000000000000',description:'Design work',expiresAt:2000000000,
+  chainId:31337,contractAddress:'0x0000000000000000000000000000000000000002',status:'prepared',confirmed:false};
+test('invoice command returns preparation and safe local signing link without claiming on-chain creation',async()=>{
+  const {send,calls}=fixture(()=>Response.json(invoiceFixture));
+  const reply=await send(`/invoice ${address} 1 60 Design work`);
+  assert.match(reply,/NOT created on chain/);assert.ok(reply.includes('http://127.0.0.1:3000/wallet/#'+invoiceFixture.invoiceId));
+  assert.deepEqual(calls,['http://127.0.0.1:3000/api/invoices/prepare']);
+});
+test('payment command refuses prepared/expired/paid invoices and requires receipt proof',async()=>{
+  const prepared=fixture(()=>Response.json(invoiceFixture));assert.match(await prepared.send('/payment '+invoiceFixture.invoiceId),/Payment is unavailable/);
+  const forged=fixture(()=>Response.json({...invoiceFixture,status:'paid',confirmed:true}));
+  assert.match(await forged.send('/invoice_status '+invoiceFixture.invoiceId),/unexpected response/);
+  const proof={transactionHash:'0x'+'cd'.repeat(32),confirmations:2};
+  const paid=fixture(()=>Response.json({...invoiceFixture,status:'paid',confirmed:true,creation:proof,payment:proof}));
+  assert.match(await paid.send('/payment '+invoiceFixture.invoiceId),/Do not pay again/);
+  const unpaid=fixture(()=>Response.json({...invoiceFixture,status:'unpaid',confirmed:true,creation:proof}));
+  assert.match(await unpaid.send('/payment '+invoiceFixture.invoiceId),/exactly 1.0 QIE/);
+});
+test('invalid invoice command arguments never reach backend',async()=>{
+  const {send,calls}=fixture();
+  for(const input of ['/invoice alice.eth 1 60 Work',`/invoice ${address} 1e-18 60 Work`,`/invoice ${address} 0 60 Work`,'/invoice_status wrong','/payment']) await send(input);
+  assert.equal(calls.length,0);
+});
+
+test('Testnet start/help show network 1983 and test QIE labels without Telegram requests',async()=>{
+ const f=fixture(undefined,1000,1983);
+ assert.match(await f.send('/start'),/QIE Testnet - chain 1983 - test QIE only/);
+ assert.match(await f.send('/help'),/QIE Testnet - chain 1983 - test QIE only/);
+ assert.match(await f.send('/balance '+address),/1\.000000000000000001 QIE/);
+});
+test('Testnet-bound API client rejects local-chain responses after an API restart',async()=>{
+ const api=new ApiClient('http://127.0.0.1:3000',1000,async()=>Response.json({...network,chainId:31337,name:'Hardhat Local'}),undefined,1983);
+ await assert.rejects(()=>api.network(),/wrong network/);
 });

@@ -1,4 +1,4 @@
-import assert from 'node:assert/strict';
+﻿import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import request from 'supertest';
 import { createApp } from '../src/app.js';
@@ -144,7 +144,8 @@ test('bodies, query parameters and signing routes are never processed', async ()
 });
 
 test('configuration defaults and validation', () => {
-  assert.equal(loadConfig({}).QIE_RPC_URL, 'https://rpc1testnet.qie.digital/');
+  assert.equal(loadConfig({}).QIE_RPC_URL, 'http://127.0.0.1:8545');
+  assert.equal(loadConfig({ CHAIN_ID: '1983' }).QIE_RPC_URL, 'https://rpc4testnet.qie.digital/');
   for (const env of [{ PORT: '0' }, { RPC_TIMEOUT_MS: '0' }, { QIE_RPC_URL: 'file:///tmp/test' }, { QIE_RPC_URL: 'https://user:secret@example.com' }]) {
     assert.throws(() => loadConfig(env), /Invalid configuration/);
   }

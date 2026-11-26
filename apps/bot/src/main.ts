@@ -3,13 +3,19 @@ import { fileURLToPath } from 'node:url';
 import { ApiClient } from './api.js';
 import { createBot } from './bot.js';
 import { loadConfig } from './config.js';
+import { PaymentNotifier } from './notifications.js';
 
 // Resolves apps/bot/.env both from src/main.ts and compiled dist/main.js.
 dotenv({ path: fileURLToPath(new URL('../.env', import.meta.url)), quiet: true });
 
 async function main() {
   const config = loadConfig();
-  const bot = createBot(config.TELEGRAM_BOT_TOKEN, new ApiClient(config.API_BASE_URL, config.API_TIMEOUT_MS));
+  const api = new ApiClient(config.API_BASE_URL, config.API_TIMEOUT_MS, fetch, config.BOT_API_TOKEN,config.EXPECTED_CHAIN_ID);
+  const bot = createBot(config.TELEGRAM_BOT_TOKEN, api,config.EXPECTED_CHAIN_ID);
+  const notifier = new PaymentNotifier(api, (chatId, text) => bot.telegram.sendMessage(chatId, text));
+  const notificationTimer = config.BOT_API_TOKEN ? setInterval(() => { void notifier.tick().catch(() => {
+    console.error('Payment notification check unavailable; no unverified payment was announced.');
+  }); }, 5000) : undefined;
   let stopping = false;
   let retry: ReturnType<typeof setInterval> | undefined;
   let deadline: ReturnType<typeof setTimeout> | undefined;
@@ -34,6 +40,7 @@ async function main() {
       if (!stopping) console.log('QIE AgentPay bot starting long polling.');
     });
   } finally {
+    clearInterval(notificationTimer);
     clearInterval(retry);
     clearTimeout(deadline);
     process.removeListener('SIGINT', stop);

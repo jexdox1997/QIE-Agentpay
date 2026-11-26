@@ -11,5 +11,8 @@ export default defineConfig({
     path: require.resolve('solc/soljson.js'),
     settings: { optimizer: { enabled: true, runs: 200 }, evmVersion: 'paris' },
   },
-  networks: { hardhatMainnet: { type: 'edr-simulated', chainType: 'l1', chainId: 31337 } },
+  networks: {
+    hardhatMainnet: { type: 'edr-simulated', chainType: 'l1', chainId: 31337 },
+    localhost: { type: 'http', chainType: 'l1', chainId: 31337, url: 'http://127.0.0.1:8545' },
+  },
 });

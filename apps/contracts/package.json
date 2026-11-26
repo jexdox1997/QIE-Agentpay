@@ -7,11 +7,17 @@
                     "node":  "\u003e=24 \u003c25"
                 },
     "scripts":  {
-                    "build":  "hardhat compile",
+                    "build":  "hardhat compile && node scripts/export-interface.mjs",
                     "test":  "hardhat test nodejs",
+                    "test:phase5":  "hardhat test nodejs test/phase5.test.ts",
                     "typecheck":  "tsc --noEmit",
                     "check":  "npm run build \u0026\u0026 npm run typecheck \u0026\u0026 npm test",
+                    "preflight:testnet":  "hardhat run scripts/preflight-testnet.ts",
+                    "diagnose:testnet":  "hardhat run scripts/diagnose-testnet.ts",
                     "deploy:local":  "hardhat run scripts/deploy-local.ts",
+                    "node:local":  "node scripts/local-node.mjs",
+                    "fund:local":  "node scripts/fund-local.mjs",
+                    "deploy:dev":  "hardhat run scripts/deploy-dev.ts",
                     "deploy:testnet":  "hardhat run scripts/deploy-testnet.ts"
                 },
     "devDependencies":  {
