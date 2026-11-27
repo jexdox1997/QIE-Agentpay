@@ -43,7 +43,7 @@ export class BlockchainService {
   async network() {
     return this.bounded(async (signal) => {
       await this.verifyChain(signal);
-      return { name: this.chainId === 31337 ? 'Hardhat Local' : 'QIE Testnet', chainId: this.chainId, currency: 'QIE' };
+      return { name: this.chainId === 31337 ? 'Hardhat Local' : this.chainId===1990?'QIE Mainnet':'QIE Testnet', chainId: this.chainId, currency: 'QIE' };
     });
   }
 

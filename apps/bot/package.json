@@ -17,7 +17,8 @@
     "test": "tsx --test test/*.test.ts",
     "check": "npm run typecheck && npm test && npm run build",
     "start:cloud": "node dist/cloud-main.js",
-    "ai:usage:init": "node dist/ai-usage-init.js"
+    "ai:usage:init": "node dist/ai-usage-init.js",
+    "start:mainnet": "node dist/mainnet-main.js"
   },
   "dependencies": {
     "dotenv": "^18.0.10",

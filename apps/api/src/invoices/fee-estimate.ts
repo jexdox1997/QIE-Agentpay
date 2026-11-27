@@ -40,7 +40,7 @@ export async function estimateTransaction(rpc: FeeRpc, input: BaseTransaction) {
     catch (error) { throw safeFeeError(method, error); }
     finally { clearTimeout(timer); }
   };
-  if (![31337,1983].includes(input.chainId) || !/^0x[0-9a-fA-F]{40}$/.test(input.from) || !/^0x[0-9a-fA-F]{40}$/.test(input.to) ||
+  if (![31337,1983,1990].includes(input.chainId) || !/^0x[0-9a-fA-F]{40}$/.test(input.from) || !/^0x[0-9a-fA-F]{40}$/.test(input.to) ||
     !/^0x(?:[0-9a-fA-F]{2}){4,}$/.test(input.data) || !/^(0|[1-9][0-9]{0,77})$/.test(input.value) || BigInt(input.value) >= 2n**256n) {
     throw new FeeDiagnosticError('Transaction validation', 'invalid unsigned contract request');
   }

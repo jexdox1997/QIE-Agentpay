@@ -77,8 +77,8 @@ test('unsupported custom-network methods and rejected requests never imply Hardh
 test('a successful-looking switch response is not accepted unless eth_chainId actually changed',async()=>{
   await assert.rejects(()=>requestConfiguredNetwork({request:async({method})=>method==='eth_chainId'?'0x7bf':null},'qie',31337),/did not select/);
 });
-test('network helper refuses Mainnet without any provider request',async()=>{
-  await assert.rejects(()=>requestConfiguredNetwork({request:async()=>assert.fail('No wallet request')},'qie',1990),/Only Hardhat/);
+test('network helper refuses unsupported chains without any provider request',async()=>{
+  await assert.rejects(()=>requestConfiguredNetwork({request:async()=>assert.fail('No wallet request')},'qie',1),/Only Hardhat/);
 });
 for(const kind of ['qie','metamask'] as WalletKind[])for(const chainId of [31337,1983] as const)for(const operation of ['create','pay'] as const){
   test(`${kind} ${chainId} ${operation} uses only its selected provider and authorized signer without submission`,async()=>{

@@ -17,7 +17,7 @@ export class InvoiceChain {
   hintSource:((id:string)=>string[])|undefined;
   private readonly receiptHints=new Map<string,string[]>();
   readonly contractAddress: string;
-  constructor(readonly provider: InvoiceProvider, readonly chainId: 31337 | 1983, contractAddress: string,
+  constructor(readonly provider: InvoiceProvider, readonly chainId: 31337 | 1983 | 1990, contractAddress: string,
     readonly startBlock: number, readonly confirmations = 1, readonly runtimeHash = contractRuntimeHash,limiter:RpcLimiter=defaultRpcLimiter) {
     this.contractAddress = getAddress(contractAddress);
     this.provider=guardInvoiceReads(limitProvider(provider,limiter));

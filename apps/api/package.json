@@ -20,7 +20,8 @@
     "db:backup": "node dist/storage-cli.js backup",
     "db:restore": "node dist/storage-cli.js restore",
     "db:verify": "node dist/storage-cli.js verify",
-    "db:inspect": "node dist/storage-cli.js inspect"
+    "db:inspect": "node dist/storage-cli.js inspect",
+    "start:mainnet": "node dist/mainnet-server.js"
   },
   "dependencies": {
     "dotenv": "^18.0.10",

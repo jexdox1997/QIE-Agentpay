@@ -31,7 +31,7 @@ const schema = z.object({
   }).default('http://127.0.0.1:3000'),
   API_TIMEOUT_MS: z.coerce.number().int().min(100).max(30000).default(7000),
   BOT_API_TOKEN: z.string().min(32).optional(),
-  EXPECTED_CHAIN_ID:z.enum(['31337','1983']).optional().transform(value=>value===undefined?undefined:Number(value) as 31337|1983),
+  EXPECTED_CHAIN_ID:z.enum(['31337','1983','1990']).optional().transform(value=>value===undefined?undefined:Number(value) as 31337|1983|1990),
 }).refine(v=>v.AI_ENABLED!=='true'||!!v.AI_API_KEY&&!!v.AI_MODEL,{path:['AI_ENABLED'],message:'Provider credentials and model required.'})
  .refine(v=>new URL(v.AI_PROVIDER_URL).hostname!=='generativelanguage.googleapis.com'||v.AI_PROVIDER==='gemini-free',{path:['AI_PROVIDER']})
  .refine(v=>v.AI_PROVIDER!=='gemini-free'||v.AI_PROVIDER_URL===geminiEndpoint&&geminiFreeModels.some(m=>m===v.AI_MODEL)&&v.AI_MAX_RETRIES===0&&v.AI_MAX_OUTPUT_TOKENS<=512&&v.AI_USER_PER_MINUTE<=1&&v.AI_USER_PER_DAY<=5&&v.AI_GLOBAL_PER_DAY<=10,{path:['AI_PROVIDER']})

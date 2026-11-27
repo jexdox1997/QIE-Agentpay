@@ -1,41 +1,43 @@
 {
-    "name":  "@qie-agentpay/contracts",
-    "version":  "0.3.0",
-    "private":  true,
-    "type":  "module",
-    "engines":  {
-                    "node":  "\u003e=24 \u003c25"
-                },
-    "scripts":  {
-                    "build":  "hardhat compile && node scripts/export-interface.mjs",
-                    "test":  "hardhat test nodejs",
-                    "test:phase5":  "hardhat test nodejs test/phase5.test.ts",
-                    "typecheck":  "tsc --noEmit",
-                    "check":  "npm run build \u0026\u0026 npm run typecheck \u0026\u0026 npm test",
-                    "preflight:testnet":  "hardhat run scripts/preflight-testnet.ts",
-                    "diagnose:testnet":  "hardhat run scripts/diagnose-testnet.ts",
-                    "deploy:local":  "hardhat run scripts/deploy-local.ts",
-                    "node:local":  "node scripts/local-node.mjs",
-                    "fund:local":  "node scripts/fund-local.mjs",
-                    "deploy:dev":  "hardhat run scripts/deploy-dev.ts",
-                    "deploy:testnet":  "hardhat run scripts/deploy-testnet.ts"
-                },
-    "devDependencies":  {
-                            "@nomicfoundation/hardhat-ethers":  "^4.2.2",
-                            "@nomicfoundation/hardhat-node-test-runner":  "^3.1.2",
-                            "@types/node":  "^24.19.2",
-                            "dotenv":  "^18.0.10",
-                            "ethers":  "^6.17.0",
-                            "hardhat":  "^3.22.0",
-                            "solc":  "0.8.38",
-                            "typescript":  "^7.0.2"
-                        },
-    "dependencies":  {
-                         "@openzeppelin/contracts":  "^5.6.1"
-                     },
-    "overrides":  {
-                      "solc":  {
-                                   "tmp":  "0.2.7"
-                               }
-                  }
+  "name": "@qie-agentpay/contracts",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "build": "hardhat compile && node scripts/export-interface.mjs",
+    "test": "hardhat test nodejs",
+    "test:phase5": "hardhat test nodejs test/phase5.test.ts",
+    "typecheck": "tsc --noEmit",
+    "check": "npm run build && npm run typecheck && npm test",
+    "preflight:testnet": "hardhat run scripts/preflight-testnet.ts",
+    "diagnose:testnet": "hardhat run scripts/diagnose-testnet.ts",
+    "deploy:local": "hardhat run scripts/deploy-local.ts",
+    "node:local": "node scripts/local-node.mjs",
+    "fund:local": "node scripts/fund-local.mjs",
+    "deploy:dev": "hardhat run scripts/deploy-dev.ts",
+    "deploy:testnet": "hardhat run scripts/deploy-testnet.ts",
+    "preflight:mainnet": "hardhat run scripts/preflight-mainnet.ts",
+    "deploy:mainnet": "hardhat run scripts/deploy-mainnet.ts"
+  },
+  "devDependencies": {
+    "@nomicfoundation/hardhat-ethers": "^4.2.2",
+    "@nomicfoundation/hardhat-node-test-runner": "^3.1.2",
+    "@types/node": "^24.19.2",
+    "dotenv": "^18.0.10",
+    "ethers": "^6.17.0",
+    "hardhat": "^3.22.0",
+    "solc": "0.8.38",
+    "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "@openzeppelin/contracts": "^5.6.1"
+  },
+  "overrides": {
+    "solc": {
+      "tmp": "0.2.7"
+    }
+  }
 }

@@ -21,7 +21,7 @@ const help = [
   'Never send private keys or seed phrases. This bot cannot sign transactions or move funds.',
 ].join('\n');
 
-export function createBot(token: string, api: ApiClient, expectedChainId?:31337|1983,assistant=new PaymentAssistant(api,undefined)) {
+export function createBot(token: string, api: ApiClient, expectedChainId?:31337|1983|1990,assistant=new PaymentAssistant(api,undefined)) {
   const bot = new Telegraf(token, { handlerTimeout: 40000 });
   bot.use(async(ctx,next)=>{
     if(ctx.message&&'text'in ctx.message){const text=ctx.message.text;
@@ -36,7 +36,7 @@ export function createBot(token: string, api: ApiClient, expectedChainId?:31337|
     try { return await operation(); }
     catch (error) { return error instanceof UserError ? error.message : 'Something went wrong. Please try again later.'; }
   };
-  const mode=expectedChainId===1983?'QIE Testnet - chain 1983 - test QIE only\n\n':'';
+  const mode=expectedChainId===1990?'QIE Mainnet - chain 1990 - REAL QIE funds\n\n':expectedChainId===1983?'QIE Testnet - chain 1983 - test QIE only\n\n':'';
   bot.start((ctx) => ctx.reply(mode+'Welcome to QIE AgentPay! Your non-custodial QIE payment assistant.\n\nPrepare invoices here, then connect your own wallet in the signing interface. An invoice exists on chain only after the merchant transaction is confirmed. Payment is confirmed only after receipt and event verification.\n\nNever send private keys or seed phrases. We cannot sign transactions or move funds.\n\nUse /help to see all commands.'));
   bot.help((ctx) => ctx.reply(mode+help));
   bot.command('ai_usage',ctx=>ctx.reply(ctx.chat.type==='private'?assistant.usageStatus(String(ctx.from.id)):'Check AI usage in a private conversation.'));
@@ -53,7 +53,7 @@ export function createBot(token: string, api: ApiClient, expectedChainId?:31337|
     const address = args[0];
     return ctx.reply(await read(async () => {
       const result = await api.balance(address);
-      return `${result.chainId === 31337 ? 'Hardhat Local' : 'QIE Testnet'} balance\nAddress: ${result.address}\nBalance: ${result.balance} ${result.symbol}\nChain ID: ${result.chainId}`;
+      return `${result.chainId === 31337 ? 'Hardhat Local' : result.chainId===1990?'QIE Mainnet':'QIE Testnet'} balance\nAddress: ${result.address}\nBalance: ${result.balance} ${result.symbol}\nChain ID: ${result.chainId}`;
     }));
   });
   bot.command('invoice', async (ctx) => {

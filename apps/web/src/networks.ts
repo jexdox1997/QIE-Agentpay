@@ -6,7 +6,7 @@ const codeOf = (e: unknown) => e && typeof e === 'object' && 'code' in e ? e.cod
 // Only this explicit user-invoked operation may ask a wallet to switch/add a network.
 // Success is determined from eth_chainId, not a null switch/add response.
 export async function requestConfiguredNetwork(provider: Eip1193Provider, kind: WalletKind, chainId: number) {
-  if (chainId !== 31337 && chainId !== 1983) throw new WalletError('Only Hardhat 31337 and QIE Testnet 1983 are supported.');
+  if (chainId !== 31337 && chainId !== 1983 && chainId !== 1990) throw new WalletError('Only Hardhat 31337, QIE Testnet 1983 and QIE Mainnet 1990 are supported.');
   const expected = BigInt(chainId), hex = '0x' + expected.toString(16);
   const read = async () => {
     const value = await walletRead(provider, 'eth_chainId');
@@ -21,7 +21,7 @@ export async function requestConfiguredNetwork(provider: Eip1193Provider, kind: 
       if (kind === 'qie' && chainId === 1983) throw new WalletError('QIE Testnet may be hidden. Enable the testnet toggle in QIE Wallet yourself, then retry. Adding the chain will not reveal it.');
       const params = chainId === 31337
         ? { chainId: hex, chainName: 'Hardhat Local', nativeCurrency: { name: 'Local Ether', symbol: 'ETH', decimals: 18 }, rpcUrls: ['http://127.0.0.1:8545'] }
-        : { chainId: hex, chainName: 'QIE Testnet', nativeCurrency: { name: 'QIE', symbol: 'QIE', decimals: 18 }, rpcUrls: ['https://rpc4testnet.qie.digital/','https://rpc5testnet.qie.digital/'], blockExplorerUrls: ['https://testnet.qie.digital/'] };
+        : chainId===1990?{chainId:hex,chainName:'QIE Mainnet',nativeCurrency:{name:'QIE',symbol:'QIE',decimals:18},rpcUrls:['https://rpc1mainnet.qie.digital/','https://rpc5mainnet.qie.digital/'],blockExplorerUrls:['https://mainnet.qie.digital/']}: { chainId: hex, chainName: 'QIE Testnet', nativeCurrency: { name: 'QIE', symbol: 'QIE', decimals: 18 }, rpcUrls: ['https://rpc4testnet.qie.digital/','https://rpc5testnet.qie.digital/'], blockExplorerUrls: ['https://testnet.qie.digital/'] };
       await provider.request({ method: 'wallet_addEthereumChain', params: [params] });
       await provider.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: hex }] });
     }
@@ -38,6 +38,7 @@ export function networkSupportText(kind: WalletKind, reportedChain: string | nul
   if (kind === 'qie' && configuredChain === 31337) return reportedChain === '31337'
     ? 'QIE Wallet currently reports Hardhat 31337. RPC/contract checks still apply; real signing compatibility is not yet verified.'
     : 'QIE Wallet custom Hardhat support is unverified. The optional network button tests switch/add support with your approval. MetaMask remains available for local work.';
+  if(configuredChain===1990)return 'QIE Mainnet 1990 uses REAL QIE. Verify the merchant, exact amount, contract and fees before explicit wallet approval. Local/Testnet estimation exceptions are disabled.';
   if (kind === 'qie') return 'QIE Testnet 1983 requires the wallet testnet toggle. A connected account is not proof the wallet is unlocked. Mainnet transactions are disabled.';
-  return 'MetaMask uses its own selected provider. Only the configured local or Testnet chain may sign invoice transactions.';
+  return 'MetaMask uses its own selected provider. Only the configured chain may sign invoice transactions. Mainnet uses real QIE.';
 }

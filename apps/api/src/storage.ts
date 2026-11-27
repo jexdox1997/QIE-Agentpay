@@ -23,7 +23,7 @@ export function inspectDatabase(path:string,expected?:{chainId:number;contractAd
     const keys=fields.filter(row=>Number(row.pk)>0).sort((a,b)=>Number(a.pk)-Number(b.pk)).map(row=>String(row.name));
     if(JSON.stringify(keys)!==JSON.stringify(table==='submitted'?['invoice','hash']:[columns[table]![0]]))throw Error('Required deduplication constraints are missing.');
     const rows=db.prepare(`SELECT * FROM ${table} ORDER BY ${columns[table]!.join(',')}`).all();
-    if(table==='invoices')for(const row of rows){const body=JSON.parse(String(row.body));if(body.invoiceId!==row.id||!/^0x[0-9a-f]{64}$/.test(body.invoiceId)||typeof body.notificationAuthorized!=='boolean'||!['1983','31337'].includes(String(body.chainId)))throw Error('Invalid invoice records.');
+    if(table==='invoices')for(const row of rows){const body=JSON.parse(String(row.body));if(body.invoiceId!==row.id||!/^0x[0-9a-f]{64}$/.test(body.invoiceId)||typeof body.notificationAuthorized!=='boolean'||!['1983','31337','1990'].includes(String(body.chainId)))throw Error('Invalid invoice records.');
       if(expected&&(body.chainId!==expected.chainId||typeof body.contractAddress!=='string'||body.contractAddress.toLowerCase()!==expected.contractAddress.toLowerCase()))throw Error('Database contains another deployment. Do not activate it.');}
     hash.update(table);for(const row of rows)hash.update(JSON.stringify(row));
   }

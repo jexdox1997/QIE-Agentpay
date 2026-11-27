@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {ApiClient} from '../src/api.js';
+import {PaymentAssistant} from '../src/ai-assistant.js';
+import {loadConfig} from '../src/config.js';
+const address='0x0000000000000000000000000000000000000001';
+test('Mainnet intent uses API-verified network name and real chain',async()=>{const api=new ApiClient('http://127.0.0.1:3001',1000,async()=>Response.json({name:'QIE Mainnet',chainId:1990,currency:'QIE'}),undefined,1990);const ai=new PaymentAssistant(api,{classify:async()=>({intent:'GET_NETWORK_INFORMATION',merchant:null,amount:null,description:null,expiration:null,address:null})});assert.match(await ai.handle('1','1',1,'Which network?'),/QIE Mainnet\nChain ID: 1990/);});
+test('Mainnet API client rejects conflicting Testnet name or chain',async()=>{for(const value of[{name:'QIE Testnet',chainId:1990,currency:'QIE'},{name:'QIE Testnet',chainId:1983,currency:'QIE'}]){const api=new ApiClient('https://api.example.com',1000,async()=>Response.json(value),undefined,1990);await assert.rejects(()=>api.network());}});
+test('Mainnet balance intents cannot relabel verified balances as local',async()=>{const api=new ApiClient('https://api.example.com',1000,async()=>Response.json({address,chainId:1990,symbol:'QIE',decimals:18,balanceWei:'1',balance:'0.000000000000000001'}),undefined,1990);const ai=new PaymentAssistant(api,{classify:async()=>({intent:'CHECK_WALLET_BALANCE',merchant:null,amount:null,description:null,expiration:null,address})});assert.match(await ai.handle('1','1',1,'Balance for '+address),/^QIE Mainnet/);});
+test('Mainnet expected-chain configuration does not change disabled AI default',()=>{const c=loadConfig({TELEGRAM_BOT_TOKEN:'123456789:'+'a'.repeat(35),EXPECTED_CHAIN_ID:'1990'});assert.equal(c.EXPECTED_CHAIN_ID,1990);assert.equal(c.AI_ENABLED,'false');});

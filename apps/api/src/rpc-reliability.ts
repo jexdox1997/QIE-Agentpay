@@ -3,6 +3,7 @@ import {keccak256,FetchRequest} from 'ethers';
 import {ApiError} from './errors.js';
 import {assertOperationActive,RpcLimiter,RPC_MANAGED} from './security.js';
 import {testnetProfile} from './testnet-profile.js';
+import type {DeploymentIdentity} from './mainnet-profile.js';
 import {contractRuntimeHash} from './invoices/abi.js';
 import type {InvoiceProvider} from './invoices/chain.js';
 interface Endpoint{reader:InvoiceProvider;until:number;checked:number;quarantined:boolean;probing:boolean}
@@ -20,9 +21,9 @@ export class ReliableRpc{
  private epoch=0;
  private selected=0;
  private disputed=false;
- restoreCheckpoint(number:number,hash:string){if(this.checkpoint||!Number.isSafeInteger(number)||number<testnetProfile.startBlock||!/^0x[0-9a-f]{64}$/i.test(hash))throw Error('Invalid persisted RPC checkpoint.');this.checkpoint={number,hash:hash.toLowerCase()};}
- constructor(readers:InvoiceProvider[],private readonly limiter:RpcLimiter,private readonly now=Date.now,private readonly cooldownMs=10000,private readonly runtimeHash=contractRuntimeHash){
-  if(readers.length!==2)throw Error('Exactly two official Testnet readers required.');
+ restoreCheckpoint(number:number,hash:string){if(this.checkpoint||!Number.isSafeInteger(number)||number<this.deployment.startBlock||!/^0x[0-9a-f]{64}$/i.test(hash))throw Error('Invalid persisted RPC checkpoint.');this.checkpoint={number,hash:hash.toLowerCase()};}
+ constructor(readers:InvoiceProvider[],private readonly limiter:RpcLimiter,private readonly now=Date.now,private readonly cooldownMs=10000,private readonly runtimeHash=contractRuntimeHash,private readonly deployment:DeploymentIdentity=testnetProfile){
+  if(readers.length!==2)throw Error('Exactly two configured-network readers required.');
   this.endpoints=readers.map(reader=>({reader,until:0,checked:0,quarantined:false,probing:false}));
   const methods=new Set(['send','getCode','getBlockNumber','getBlock','call','getLogs','getTransactionReceipt','getTransaction']);
   this.provider=new Proxy({} as InvoiceProvider,{get:(_target,key)=>key===RPC_MANAGED?true:typeof key==='string'&&methods.has(key)?(...args:unknown[])=>this.read(key,args):undefined});
@@ -34,15 +35,15 @@ export class ReliableRpc{
  }
  private block(value:unknown){const b=value as {number?:unknown;hash?:unknown}|null;if(!b||!Number.isSafeInteger(b.number)||typeof b.hash!=='string'||!/^0x[0-9a-f]{64}$/i.test(b.hash))throw disagreement();return{number:Number(b.number),hash:b.hash.toLowerCase()};}
  private async identity(endpoint:Endpoint){
-  if(BigInt(String(await this.call(endpoint,'send',['eth_chainId',[]])))!==1983n)throw new ApiError(502,'RPC_IDENTITY_MISMATCH','RPC identity could not be verified.');
+  if(BigInt(String(await this.call(endpoint,'send',['eth_chainId',[]])))!==BigInt(this.deployment.chainId))throw new ApiError(502,'RPC_IDENTITY_MISMATCH','RPC identity could not be verified.');
   // Sequential probes also work with MAX_RPC_CONCURRENCY=1 and do not burst on failover.
-  const code=await this.call(endpoint,'getCode',[testnetProfile.contractAddress]);
-  const receipt=await this.call(endpoint,'getTransactionReceipt',[testnetProfile.transactionHash]);
-  const anchor=await this.call(endpoint,'getBlock',[testnetProfile.startBlock]);
+  const code=await this.call(endpoint,'getCode',[this.deployment.contractAddress]);
+  const receipt=await this.call(endpoint,'getTransactionReceipt',[this.deployment.transactionHash]);
+  const anchor=await this.call(endpoint,'getBlock',[this.deployment.startBlock]);
   const genesis=await this.call(endpoint,'getBlock',[0]);
   const r=receipt as {status?:unknown;contractAddress?:unknown;blockNumber?:unknown;blockHash?:unknown;hash?:unknown}|null;
-  if(typeof code!=='string'||keccak256(code)!==this.runtimeHash||!r||r.status!==1||r.hash!==testnetProfile.transactionHash||typeof r.contractAddress!=='string'||r.contractAddress.toLowerCase()!==testnetProfile.contractAddress.toLowerCase()||r.blockNumber!==testnetProfile.startBlock||r.blockHash!==testnetProfile.blockHash||this.block(anchor).hash!==testnetProfile.blockHash)throw new ApiError(502,'RPC_IDENTITY_MISMATCH','RPC deployment identity could not be verified.');
-  const g=this.block(genesis).hash;if(this.genesis&&this.genesis!==g)throw new ApiError(502,'RPC_IDENTITY_MISMATCH','RPC genesis identity could not be verified.');this.genesis??=g;
+  if(typeof code!=='string'||keccak256(code)!==this.runtimeHash||!r||r.status!==1||r.hash!==this.deployment.transactionHash||typeof r.contractAddress!=='string'||r.contractAddress.toLowerCase()!==this.deployment.contractAddress.toLowerCase()||r.blockNumber!==this.deployment.startBlock||r.blockHash!==this.deployment.blockHash||this.block(anchor).hash!==this.deployment.blockHash)throw new ApiError(502,'RPC_IDENTITY_MISMATCH','RPC deployment identity could not be verified.');
+  const g=this.block(genesis).hash;if(this.deployment.genesisHash&&g!==this.deployment.genesisHash)throw new ApiError(502,'RPC_IDENTITY_MISMATCH','RPC genesis identity could not be verified.');if(this.genesis&&this.genesis!==g)throw new ApiError(502,'RPC_IDENTITY_MISMATCH','RPC genesis identity could not be verified.');this.genesis??=g;
  }
  private async select(session:Session){
   for(const index of [this.selected,1-this.selected]){
@@ -52,7 +53,7 @@ export class ReliableRpc{
    if(validating)endpoint.probing=true;
    try{
     if(validating)await this.identity(endpoint);
-    if(!this.checkpoint){const height=Number(await this.call(endpoint,'getBlockNumber',[]));if(!Number.isSafeInteger(height)||height<testnetProfile.startBlock)throw unavailable();this.checkpoint=this.block(await this.call(endpoint,'getBlock',[Math.max(testnetProfile.startBlock,height-1)]));}
+    if(!this.checkpoint){const height=Number(await this.call(endpoint,'getBlockNumber',[]));if(!Number.isSafeInteger(height)||height<this.deployment.startBlock)throw unavailable();this.checkpoint=this.block(await this.call(endpoint,'getBlock',[Math.max(this.deployment.startBlock,height-1)]));}
     if(this.checkpoint){const old=this.block(await this.call(endpoint,'getBlock',[this.checkpoint.number]));if(old.hash!==this.checkpoint.hash||this.disputed){
       this.disputed=true;
       const peer=this.endpoints[1-index]!;await this.identity(peer);

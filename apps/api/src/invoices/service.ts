@@ -166,7 +166,7 @@ export class InvoiceService {
     }return{examined,failed};
   }
   async scanEvents(){return this.monitorBudget.run(()=>this.scanner.tick());}
-  private notification(local:PreparedInvoice,hash:string,confirmations:number){return{invoiceId:local.invoiceId,chatId:local.chatId!,text:`Verified QIE payment\nInvoice: ${local.invoiceId}\nAmount: ${formatEther(BigInt(local.amountWei))} QIE\nTransaction: ${hash}\nConfirmations: ${confirmations}`};}
+  private notification(local:PreparedInvoice,hash:string,confirmations:number){return{invoiceId:local.invoiceId,chatId:local.chatId!,text:`Verified QIE payment\n${local.chainId===1990?'Network: QIE Mainnet (1990) - real QIE\n':''}Invoice: ${local.invoiceId}\nAmount: ${formatEther(BigInt(local.amountWei))} QIE\nTransaction: ${hash}\nConfirmations: ${confirmations}`};}
   async claimNotifications(owner='00000000-0000-4000-8000-000000000001'){
     const row=this.reliability.reserve(owner);
     if(!row){await this.monitor();return{notifications:[],ready:this.reliability.ready()};}

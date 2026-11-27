@@ -112,7 +112,7 @@ export class PaymentAssistant {
     }
     case 'CHECK_WALLET_BALANCE':{
      if(!value.address||!text.toLowerCase().includes(value.address.toLowerCase()))return 'Provide the public wallet address to check. '+fallback;
-     const b=await this.api.balance(value.address);return `${b.chainId===1983?'QIE Testnet':'Hardhat Local'}\nAddress: ${b.address}\nBalance: ${b.balance} ${b.symbol}\nChain ID: ${b.chainId}`;
+     const b=await this.api.balance(value.address);return `${b.chainId===1990?'QIE Mainnet':b.chainId===1983?'QIE Testnet':'Hardhat Local'}\nAddress: ${b.address}\nBalance: ${b.balance} ${b.symbol}\nChain ID: ${b.chainId}`;
     }
     case 'GET_NETWORK_INFORMATION':{const n=await this.api.network();return `${n.name}\nChain ID: ${n.chainId}\nNative currency: ${n.currency}`;}
     case 'CHECK_INVOICE_STATUS':case 'GET_PAYMENT_LINK':{

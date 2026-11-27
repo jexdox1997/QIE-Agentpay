@@ -155,9 +155,10 @@ async function loadConfig() {
   config = undefined; contractReady = false; diagnosticGeneration++; renderActions();
   try {
     const value = await api('/api/invoice-config');
-    if (![31337,1983].includes(value.chainId) || !/^0x[0-9a-fA-F]{40}$/.test(value.contractAddress) || !/^0x[0-9a-fA-F]{64}$/.test(value.runtimeHash) || !Array.isArray(value.abi)) throw new PageError('Invalid API configuration.');
+    if (![31337,1983,1990].includes(value.chainId) || !/^0x[0-9a-fA-F]{40}$/.test(value.contractAddress) || !/^0x[0-9a-fA-F]{64}$/.test(value.runtimeHash) || !Array.isArray(value.abi)) throw new PageError('Invalid API configuration.');
     config = value;
-    $('network').textContent = `${config!.chainId === 31337 ? 'Hardhat Local' : 'QIE Testnet'} - chain ${config!.chainId}`;
+    $('network').textContent = `${config!.chainId === 31337 ? 'Hardhat Local' : config!.chainId===1990?'QIE Mainnet - REAL QIE':'QIE Testnet'} - chain ${config!.chainId}`;
+    if(config!.chainId===1990){const notice=document.querySelector('.intro .notice');if(notice)notice.textContent=networkSupportText('metamask',null,1990);}
     $('contract').textContent = config!.contractAddress;
   } catch { $('wallet-readiness').textContent = 'API configuration unavailable. Wallet authorization and diagnostics still work.'; }
 }

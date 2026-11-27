@@ -1,9 +1,10 @@
 import { BrowserProvider, Interface, getAddress, keccak256, type Eip1193Provider, type InterfaceAbi } from 'ethers';
 export class WalletError extends Error {}
-export interface WalletConfig { chainId: 31337 | 1983; contractAddress: string; runtimeHash: string; abi: InterfaceAbi; confirmations: number; experimentalLocalCompatibility?:boolean }
+export interface WalletConfig { chainId: 31337 | 1983 | 1990; contractAddress: string; runtimeHash: string; abi: InterfaceAbi; confirmations: number; experimentalLocalCompatibility?:boolean }
 export interface Invoice { invoiceId: string; merchant: string; amountWei: string; expiresAt: number; chainId: number; contractAddress: string }
 export async function checkedWallet(injected: Eip1193Provider, config: WalletConfig) {
-  if (![31337, 1983].includes(config.chainId)) throw new WalletError('Unsupported chain.');
+  if (![31337, 1983, 1990].includes(config.chainId)) throw new WalletError('Unsupported chain.');
+  if(config.chainId===1990&&(config.confirmations<3||config.experimentalLocalCompatibility===true||config.contractAddress.toLowerCase()==='0x68347f43aaad7c11fd4fc1b4226c0a166162c1f4'))throw new WalletError('Unsafe Mainnet configuration. Verified Mainnet deployment, three confirmations and disabled local compatibility required.');
   const chain: unknown = await injected.request({ method: 'eth_chainId' });
   if (typeof chain !== 'string' || !/^0x[0-9a-f]+$/i.test(chain) || BigInt(chain) !== BigInt(config.chainId)) {
     throw new WalletError(`Wrong wallet chain. Select chain ${config.chainId} before signing.`);

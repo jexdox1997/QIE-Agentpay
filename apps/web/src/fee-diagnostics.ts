@@ -5,7 +5,7 @@ const quantity=(value:unknown)=>{
   return{hex:value,wei:BigInt(value).toString()};
 };
 export async function inspectWalletFees(rpc:FeeRpc,expectedChain:number){
-  if(![1983,31337].includes(expectedChain))throw new FeeDiagnosticError('Fee diagnostics','Unsupported chain');
+  if(![1983,31337,1990].includes(expectedChain))throw new FeeDiagnosticError('Fee diagnostics','Unsupported chain');
   const results:Record<string,unknown>={};
   const read=async(method:string,params:unknown[],filter:(value:unknown)=>unknown,label=method)=>{
     let timer:ReturnType<typeof setTimeout>|undefined;

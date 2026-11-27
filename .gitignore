@@ -60,6 +60,7 @@ apps/contracts/typechain-types/
 # Only this reviewed, public Testnet deployment record belongs in source control.
 apps/contracts/deployments/*
 !apps/contracts/deployments/testnet.json
+!apps/contracts/deployments/mainnet.json
 apps/contracts/secrets/
 apps/contracts/keystore/
 apps/contracts/*.key

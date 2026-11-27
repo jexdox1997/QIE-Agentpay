@@ -2,6 +2,8 @@
 
 Latest verified runtime and AI acceptance: [Phase 6D.6 final acceptance](docs/PHASE6D6-FINAL-AI-ACCEPTANCE.md). Preserve the authoritative database and recovery backups recorded in [Phase 6D.3](docs/PHASE6D3-RPC-RECOVERY.md) when restarting or upgrading.
 
+The public demo remains on Testnet. [Phase 8 Mainnet readiness](docs/PHASE8-MAINNET-READINESS.md) adds isolated chain-1990 profiles, deployment guards and regression coverage; no Mainnet contract has been deployed or real funds spent. Mainnet deployment, funding, real-wallet/payment acceptance and live switching require separate approval. [Phase 7](docs/PHASE7-ZERO-COST-DEMO.md) records the zero-cost demo and operator-reported browser acceptance.
+
 QIE AgentPay prepares invoices in Telegram, asks merchants to create them using their own wallet, and lets customers pay the verified `QIEInvoicePayments` contract. The Express API never signs or broadcasts. The signing interface is a separate browser bundle served by the API at `/wallet/`.
 
 The Testnet MVP has completed manual end-to-end testing with **MetaMask on QIE Testnet, chain 1983**: merchant invoice creation, exact-value customer payment, direct merchant settlement, scoped Telegram alert authorization and automatic verified-payment notification. Invoice preparation remains unsigned; a submitted transaction is never treated as a confirmed payment.

@@ -13,6 +13,8 @@ export default defineConfig({
   },
   networks: {
     hardhatMainnet: { type: 'edr-simulated', chainType: 'l1', chainId: 31337 },
+    qieMainnetSimulation: { type: 'edr-simulated', chainType: 'l1', chainId: 1990 },
+    qieMainnet: { type: 'http', chainType: 'l1', chainId: 1990, url:'https://rpc1mainnet.qie.digital/',accounts:[] },
     localhost: { type: 'http', chainType: 'l1', chainId: 31337, url: 'http://127.0.0.1:8545' },
   },
 });

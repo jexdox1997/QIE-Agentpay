@@ -24,7 +24,7 @@ const environmentSchema = z.object({
     return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password;
   }, 'Must be an HTTP(S) URL without credentials').default(QIE_RPC_URL),
   RPC_TIMEOUT_MS: z.coerce.number().int().min(100).max(30000).default(5000),
-  CHAIN_ID: z.enum(['31337', '1983']).default('31337').transform(v => Number(v) as 31337 | 1983),
+  CHAIN_ID: z.enum(['31337', '1983', '1990']).default('31337').transform(v => Number(v) as 31337 | 1983 | 1990),
   CONTRACT_ADDRESS: z.string().regex(/^0x[0-9a-fA-F]{40}$/).optional(),
   CONTRACT_START_BLOCK: z.coerce.number().int().min(0).default(0),
   INVOICE_CONFIRMATIONS: z.coerce.number().int().min(1).max(100).default(1),
@@ -40,5 +40,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     throw new Error(`Invalid configuration: ${parsed.error.issues.map((issue) => issue.path.join('.')).join(', ')}`);
   }
   if(parsed.data.NODE_ENV==='production'&&!parsed.data.WEB_ORIGIN.startsWith('https://'))throw new Error('Production WEB_ORIGIN must use HTTPS.');
-  return { ...parsed.data, QIE_RPC_URL: env.QIE_RPC_URL ?? (parsed.data.CHAIN_ID === 31337 ? 'http://127.0.0.1:8545' : QIE_RPC_URL) };
+  if(parsed.data.CHAIN_ID!==1990&&/mainnet/i.test(parsed.data.INVOICE_DB_PATH))throw Error('Mainnet storage cannot be opened by another network.');
+  return { ...parsed.data, QIE_RPC_URL: env.QIE_RPC_URL ?? (parsed.data.CHAIN_ID === 31337 ? 'http://127.0.0.1:8545' : parsed.data.CHAIN_ID===1990?'https://rpc1mainnet.qie.digital/':QIE_RPC_URL) };
 }

@@ -3,10 +3,10 @@ import { z } from 'zod';
 
 export const addressSchema = z.string().regex(/^0x[0-9a-fA-F]{40}$/).refine(isAddress);
 // These contracts mirror apps/api/src/blockchain/service.ts and src/app.ts.
-const networkSchema = z.object({ name: z.enum(['QIE Testnet', 'Hardhat Local']), chainId: z.union([z.literal(1983), z.literal(31337)]), currency: z.literal('QIE') });
+const networkSchema = z.object({ name: z.enum(['QIE Testnet', 'Hardhat Local', 'QIE Mainnet']), chainId: z.union([z.literal(1983), z.literal(31337), z.literal(1990)]), currency: z.literal('QIE') }).refine(v=>v.name===(v.chainId===1990?'QIE Mainnet':v.chainId===1983?'QIE Testnet':'Hardhat Local'));
 const balanceSchema = z.object({
   address: addressSchema,
-  chainId: z.union([z.literal(1983), z.literal(31337)]),
+  chainId: z.union([z.literal(1983), z.literal(31337), z.literal(1990)]),
   symbol: z.literal('QIE'),
   decimals: z.literal(18),
   balanceWei: z.string().max(78).regex(/^(0|[1-9][0-9]*)$/).refine((v) => /^(0|[1-9][0-9]*)$/.test(v) && v.length <= 78 && BigInt(v) < 2n ** 256n),
@@ -23,7 +23,7 @@ const timeout = 'The QIE service took too long to respond. Please try again.';
 const invalidResponse = 'The QIE service returned an unexpected response. Please try again later.';
 
 export class ApiClient {
-  constructor(private readonly baseUrl: string, private readonly timeoutMs = 7000, private readonly fetcher: typeof fetch = fetch, private readonly botToken?: string,private readonly expectedChainId?:31337|1983,private readonly publicWebOrigin?:string) {}
+  constructor(private readonly baseUrl: string, private readonly timeoutMs = 7000, private readonly fetcher: typeof fetch = fetch, private readonly botToken?: string,private readonly expectedChainId?:31337|1983|1990,private readonly publicWebOrigin?:string) {}
 
   private async get<T>(path: string, schema: z.ZodType<T>, body?: unknown): Promise<T> {
     const controller = new AbortController();
@@ -110,7 +110,7 @@ const invoiceSchema = z.object({
   invoiceId: z.string().regex(/^0x[0-9a-f]{64}$/), merchant: addressSchema,
   amount: z.string().regex(/^(0|[1-9][0-9]*)(\.[0-9]{1,18})?$/), amountWei: z.string().regex(/^[1-9][0-9]*$/).max(78),
   description: z.string().max(240).nullable(), expiresAt: z.number().int().positive(),
-  chainId: z.union([z.literal(31337), z.literal(1983)]), contractAddress: addressSchema,
+  chainId: z.union([z.literal(31337), z.literal(1983), z.literal(1990)]), contractAddress: addressSchema,
   status: z.enum(['prepared', 'unpaid', 'paid', 'expired']), confirmed: z.boolean(),
   creation: proof.optional(), payment: proof.optional(),
   transactions: z.array(z.object({ hash: z.string().regex(/^0x[0-9a-fA-F]{64}$/), kind: z.enum(['create','pay']),

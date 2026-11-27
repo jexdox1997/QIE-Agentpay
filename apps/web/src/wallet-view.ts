@@ -5,7 +5,7 @@ import type { ConnectionState } from './connection.js';
 // Connection presentation only: wallet authorization is distinct from signing readiness.
 export function walletView(kind:WalletKind|undefined,state:ConnectionState|undefined,expectedChain?:number){
   const connected=!!(kind&&state?.address);
-  const network=state?.chainId==='1983'?'QIE Testnet (1983)':state?.chainId==='31337'?'Hardhat Local (31337)':
+  const network=state?.chainId==='1990'?'QIE Mainnet (1990)':state?.chainId==='1983'?'QIE Testnet (1983)':state?.chainId==='31337'?'Hardhat Local (31337)':
     state?.chainId?`Chain ${state.chainId}`:state?.pending?'Checking network':'Network unavailable';
   const wrongNetwork=!!(state?.chainId&&expectedChain&&state.chainId!==String(expectedChain));
   const shortAddress=state?.address?`${state.address.slice(0,6)}\u2026${state.address.slice(-4)}`:'';
