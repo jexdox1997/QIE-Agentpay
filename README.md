@@ -1,12 +1,14 @@
 # QIE AgentPay - verified Testnet MVP
 
+Latest verified runtime and AI acceptance: [Phase 6D.6 final acceptance](docs/PHASE6D6-FINAL-AI-ACCEPTANCE.md). Preserve the authoritative database and recovery backups recorded in [Phase 6D.3](docs/PHASE6D3-RPC-RECOVERY.md) when restarting or upgrading.
+
 QIE AgentPay prepares invoices in Telegram, asks merchants to create them using their own wallet, and lets customers pay the verified `QIEInvoicePayments` contract. The Express API never signs or broadcasts. The signing interface is a separate browser bundle served by the API at `/wallet/`.
 
 The Testnet MVP has completed manual end-to-end testing with **MetaMask on QIE Testnet, chain 1983**: merchant invoice creation, exact-value customer payment, direct merchant settlement, scoped Telegram alert authorization and automatic verified-payment notification. Invoice preparation remains unsigned; a submitted transaction is never treated as a confirmed payment.
 
 The verified contract is **`0x68347F43AAAD7C11fd4fc1b4226c0a166162C1f4`**, deployed at block **9943672**. The [public deployment record](apps/contracts/deployments/testnet.json) contains public receipt/code verification metadata only. Testnet profiles use official RPC 4 (`https://rpc4testnet.qie.digital/`) with RPC 5 (`https://rpc5testnet.qie.digital/`) as a startup availability backup. Local Hardhat chain **31337** remains supported separately.
 
-**This is a Testnet MVP, not a production or Mainnet release.** The [Phase 6 production readiness audit](PHASE6-PRODUCTION-READINESS.md) documents the launch blockers: local-only startup profiles, missing public API rate limits, persistent-storage/backup requirements, startup-only RPC failover and notification delivery limitations. The bot currently implements deterministic commands; **AI integration is pending**, and no model-powered payment assistant is claimed. Native QIE Wallet is the preferred connection option, but the completed public-Testnet acceptance reported here is specifically MetaMask; native-wallet E2E acceptance remains pending.
+**This is a Testnet MVP, not a production or Mainnet release.** The [Phase 6 production readiness audit](PHASE6-PRODUCTION-READINESS.md) records the original launch blockers. Phases [6A](docs/PHASE6A-SECURITY.md), [6B](docs/PHASE6B-CLOUD.md) and [6C](docs/PHASE6C-RELIABILITY.md) add security controls, cloud profiles/storage procedures and verified RPC/outbox recovery. [Phase 6D](docs/PHASE6D-AI.md) adds an optional AI Telegram intent classifier and conversational invoice drafts with explicit confirmation. Gemini-free live network/invoice acceptance and actual Telegram draft cancellation passed locally; [Phase 6D.6](docs/PHASE6D6-FINAL-AI-ACCEPTANCE.md) records the evidence and limits. AI remains disabled by default in templates; existing deterministic commands work without it. No public-cloud acceptance is claimed. Native QIE Wallet is preferred in the UI, while completed wallet Testnet E2E acceptance is specifically MetaMask; native-wallet Testnet E2E acceptance remains pending.
 
 See [Testnet setup and restart instructions](docs/TESTNET-END-TO-END.md), [the deployment report](docs/TESTNET-DEPLOYMENT.md), and [the Phase 5 local implementation report](docs/PHASE5.md). Historical documents describe results at their recorded stage and may predate the successful manual Testnet flow. Existing deployments and databases must be preserved; the local deployment/funding instructions below are for a fresh disposable local demo, not steps to repeat against the running environment.
 
@@ -129,7 +131,7 @@ The API stores preparations, submitted hashes and notification claims in SQLite 
 
 Events are polled using `eth_getLogs` in 1,000-block pages from the configured deployment block. State is read at the configured confirmation height; successful canonical receipts must contain the matching contract log. Pending, confirming, failed, unrelated and unverified submissions remain distinct from verified creation/payment. Restarting does not turn submitted hashes into confirmed payments.
 
-This is a locally hosted Testnet MVP. Read the Phase 6 audit for the notification delivery trade-off, single-RPC trust, public invoice metadata, bounded submission storage, missing rate limits and lack of durable large-chain indexing. Notification claims prevent duplicate attempts after restart but can lose alerts after ambiguous failures; they are not an exactly-once delivery guarantee. No live Telegram transport or browser-extension wallet approval is required by automated tests; manual MetaMask Testnet acceptance is separate evidence.
+This is a locally hosted Testnet MVP. Phase 6A adds route limits, quotas and bounded RPC work; Phase 6C adds verified runtime failover, durable event cursors and a leased notification outbox. Ambiguous Telegram deliveries still require conservative reconciliation; exactly-once delivery cannot be guaranteed. Public invoice metadata, bounded storage and single-host persistence remain operational limits. No live Telegram transport or browser-extension wallet approval is required by automated tests; manual Telegram and MetaMask acceptance are separate evidence.
 
 ## Configuration
 
@@ -168,7 +170,7 @@ npm.cmd --prefix .\apps\contracts run test:phase5
 
 Each `check` runs build, typecheck and tests (order varies by app). `test:phase5` is an isolated ephemeral Hardhat integration; no external node, bot token, private key, Testnet RPC or browser extension is required. It verifies merchant authorization, the browser transaction builder, precise payment, event/receipt proofs, incorrect/duplicate/expired payment rejection, notification authorization and restart-safe deduplication with mocked Telegram transport.
 
-The Phase 6 audit verified builds/typechecks and **359 passing tests**: contracts 77, API 59, bot 27 and web 196. Production-only npm audits reported zero known advisories; contract development tooling retains five high package findings from one Zod advisory. See the audit for scope, tooling limitations and remediation. No public transactions are needed for automated verification.
+The latest full automated verification passed builds/typechecks and **534 tests**: contracts 77, API 156, bot 105 and web 196, including isolated invoice/payment integration. Live acceptance is documented separately and does not increase that automated count. API, bot and web dependency audits reported zero known advisories; contract development tooling retains five high package findings from one Zod advisory. No public transactions are needed for automated verification.
 
 For a reproducible build, install from all four committed lockfiles using `npm ci`, compile the contract/exported interface before the API and web, and run the checks above. Local secrets and invoice databases are intentionally absent from the repository. Configuration templates contain placeholders only; never commit populated environment files, private keys, seed phrases, bot credentials, database snapshots or logs.
 
@@ -181,3 +183,5 @@ QIE Testnet deployment is confirmed and verified through RPC 4/5: [deployment re
 Development wallets are funded on QIE Testnet (merchant 0.01 QIE; customer 0.05 QIE): [verified transfer hashes, fees and balances](docs/TESTNET-FUNDING.md). Further invoice/payment transactions require separate approval.
 
 Testnet invoice retrieval and Telegram consent: [findings, fixes and exact retest](docs/TESTNET-INVOICE-ALERTS.md).
+
+AI failure diagnostics, durable Gemini accounting and controlled local activation are complete. See [Phase 6D.4 architecture](docs/PHASE6D4-AI-DIAGNOSTICS.md), [final acceptance](docs/PHASE6D6-FINAL-AI-ACCEPTANCE.md), [checkpoint proposal](docs/PHASE6CD-CHECKPOINT.md) and [zero-cost public demo plan](docs/ZERO-COST-HACKATHON-DEPLOYMENT.md). Git publication and public exposure require separate approval.

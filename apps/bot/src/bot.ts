@@ -1,6 +1,8 @@
 import { Telegraf } from 'telegraf';
 import { message } from 'telegraf/filters';
 import { ApiClient, UserError } from './api.js';
+import {PaymentAssistant} from './ai-assistant.js';
+import {redactInvoiceIds,sensitive,secretWarning} from './ai-safety.js';
 
 const help = [
   'QIE AgentPay commands:',
@@ -11,12 +13,24 @@ const help = [
   '/invoice <merchantAddress> <amountQIE> <expiryMinutes> <description> - Prepare an unsigned invoice',
   '/invoice_status <invoiceId> - Check verified creation and payment status',
   '/payment <invoiceId> - Show customer payment instructions',
+  '/ai_usage - Show persisted AI allowance without contacting the model',
+  '/cancel or /reset - Clear the AI conversation and unconfirmed draft',
+  '/confirm <code> - Confirm the current AI invoice summary only',
+  'When AI is enabled, describe an invoice or ask about a balance, invoice, payment link or network in a private chat. AI use sends screened public text to the configured provider. Never include personal or sensitive data. Deterministic commands work without AI.',
   '',
   'Never send private keys or seed phrases. This bot cannot sign transactions or move funds.',
 ].join('\n');
 
-export function createBot(token: string, api: ApiClient, expectedChainId?:31337|1983) {
+export function createBot(token: string, api: ApiClient, expectedChainId?:31337|1983,assistant=new PaymentAssistant(api,undefined)) {
   const bot = new Telegraf(token, { handlerTimeout: 40000 });
+  bot.use(async(ctx,next)=>{
+    if(ctx.message&&'text'in ctx.message){const text=ctx.message.text;
+      // Invoice IDs have the same shape as keys. Never forward any bytes32 to AI.
+      const publicId=/^\/(?:invoice_status|payment)(?:@\w+)?\s+0x[a-f0-9]{64}\s*$/i.test(text)||!text.startsWith('/')&&/\binvoice\b|\bpayment\b|\bstatus\b/i.test(text);
+      if(sensitive(publicId?redactInvoiceIds(text):text)){if(ctx.from&&ctx.chat)assistant.clear(String(ctx.from.id),String(ctx.chat.id));return ctx.reply(secretWarning);}
+    }
+    return next();
+  });
   // Only predefined safe messages reach Telegram; no raw API errors or input echoes.
   const read = async (operation: () => Promise<string>) => {
     try { return await operation(); }
@@ -25,6 +39,8 @@ export function createBot(token: string, api: ApiClient, expectedChainId?:31337|
   const mode=expectedChainId===1983?'QIE Testnet - chain 1983 - test QIE only\n\n':'';
   bot.start((ctx) => ctx.reply(mode+'Welcome to QIE AgentPay! Your non-custodial QIE payment assistant.\n\nPrepare invoices here, then connect your own wallet in the signing interface. An invoice exists on chain only after the merchant transaction is confirmed. Payment is confirmed only after receipt and event verification.\n\nNever send private keys or seed phrases. We cannot sign transactions or move funds.\n\nUse /help to see all commands.'));
   bot.help((ctx) => ctx.reply(mode+help));
+  bot.command('ai_usage',ctx=>ctx.reply(ctx.chat.type==='private'?assistant.usageStatus(String(ctx.from.id)):'Check AI usage in a private conversation.'));
+  for(const command of ['confirm','cancel','reset'])bot.command(command,async(ctx)=>ctx.reply(await assistant.handle(String(ctx.from.id),String(ctx.chat.id),ctx.message.message_id,ctx.message.text,ctx.chat.type==='private')));
   bot.command('network', async (ctx) => ctx.reply(await read(async () => {
     const network = await api.network();
     return `${network.name}\nChain ID: ${network.chainId}\nNative currency: ${network.currency}`;
@@ -62,10 +78,10 @@ export function createBot(token: string, api: ApiClient, expectedChainId?:31337|
       return `${summary}\nConnect your customer wallet on chain ${invoice.chainId} and explicitly approve payInvoice with exactly ${invoice.amount} QIE:\n${api.signingLink(invoice.invoiceId)}\nDo not transfer directly to the contract or merchant. A submitted transaction is not confirmed payment.`;
     }));
   });
-  bot.on(message('text'), (ctx) => {
+  bot.on(message('text'), async (ctx) => {
     // Ignore commands explicitly addressed to another bot in a group.
     if (/^\/\w+@\w+/.test(ctx.message.text)) return;
-    return ctx.reply('Use /help to see supported commands. Only public wallet addresses are needed; never send private keys or seed phrases.');
+    return ctx.reply(await assistant.handle(String(ctx.from.id),String(ctx.chat.id),ctx.message.message_id,ctx.message.text,ctx.chat.type==='private'));
   });
   bot.catch(() => {
     // Telegram errors may contain credential-bearing URLs. Never log the error/update.

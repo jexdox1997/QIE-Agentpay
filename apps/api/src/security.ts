@@ -4,16 +4,16 @@ import {timingSafeEqual} from 'node:crypto';
 import type {Request,RequestHandler} from 'express';
 import {ApiError} from './errors.js';
 
-interface Scope {expires:number;cancelled:boolean;calls:number;maxCalls:number}
+interface Scope {expires:number;cancelled:boolean;calls:number;maxCalls:number;parent?:Scope}
 const scopes=new AsyncLocalStorage<Scope>();
-export function assertOperationActive(){const scope=scopes.getStore();if(scope&&(scope.cancelled||Date.now()>=scope.expires))throw new ApiError(504,'OPERATION_TIMEOUT','The operation timed out. Refresh verified status before retrying.');}
+export function assertOperationActive(){for(let scope=scopes.getStore();scope;scope=scope.parent)if(scope.cancelled||Date.now()>=scope.expires)throw new ApiError(504,'OPERATION_TIMEOUT','The operation timed out. Refresh verified status before retrying.');}
 export class OperationBudget {
   private active=0;
   constructor(readonly timeoutMs=20000,readonly maxActive=16,readonly maxCalls=120){}
   async run<T>(work:()=>Promise<T>):Promise<T>{
     if(this.active>=this.maxActive)throw new ApiError(503,'SERVICE_BUSY','Service capacity is temporarily unavailable. Retry later.');
     this.active++;
-    const scope:Scope={expires:Date.now()+this.timeoutMs,cancelled:false,calls:0,maxCalls:this.maxCalls};
+    const parent=scopes.getStore();const scope:Scope={expires:Math.min(Date.now()+this.timeoutMs,parent?.expires??Infinity),cancelled:false,calls:0,maxCalls:this.maxCalls,...(parent?{parent}:{})};
     let timer:ReturnType<typeof setTimeout>|undefined;
     const task=scopes.run(scope,async()=>{try{const result=await work();assertOperationActive();return result;}finally{this.active--;}});
     const timeout=new Promise<never>((_,reject)=>{timer=setTimeout(()=>{scope.cancelled=true;reject(new ApiError(504,'OPERATION_TIMEOUT','The operation timed out. Refresh verified status before retrying.'));},this.timeoutMs);});
@@ -25,7 +25,7 @@ export class RpcLimiter {
   constructor(readonly maxActive=8){}
   async run<T>(work:()=>Promise<T>):Promise<T>{
     assertOperationActive();const scope=scopes.getStore();
-    if(scope&&++scope.calls>scope.maxCalls)throw new ApiError(503,'RPC_BUDGET_EXCEEDED','Verification work limit reached. Retry later.');
+    for(let current=scope;current;current=current.parent)if(++current.calls>current.maxCalls)throw new ApiError(503,'RPC_BUDGET_EXCEEDED','Verification work limit reached. Retry later.');
     if(this.active>=this.maxActive)throw new ApiError(503,'RPC_BUSY','Verification capacity is temporarily unavailable. Retry later.');
     this.active++;
     try{const result=await work();assertOperationActive();return result;}finally{this.active--;}
@@ -33,7 +33,8 @@ export class RpcLimiter {
 }
 export const defaultRpcLimiter=new RpcLimiter();
 const reads=new Set(['send','getCode','getBlockNumber','getBlock','call','getLogs','getTransactionReceipt','getTransaction']);
-export function limitProvider<T extends object>(provider:T,limiter=defaultRpcLimiter):T{return new Proxy(provider,{get(target,key){const value=Reflect.get(target,key,target);return typeof key==='string'&&reads.has(key)&&typeof value==='function'?(...args:unknown[])=>limiter.run(()=>value.apply(target,args)):value;}});}
+export const RPC_MANAGED=Symbol('managed-rpc');
+export function limitProvider<T extends object>(provider:T,limiter=defaultRpcLimiter):T{if(Reflect.get(provider,RPC_MANAGED)===true)return provider;return new Proxy(provider,{get(target,key){const value=Reflect.get(target,key,target);return typeof key==='string'&&reads.has(key)&&typeof value==='function'?(...args:unknown[])=>limiter.run(()=>value.apply(target,args)):value;}});}
 
 export function proxyCidrs(value:string):string[]{
   if(!value.trim())return[];
@@ -56,6 +57,7 @@ export type RateCategory='global'|'prepare'|'read'|'tracking'|'estimate'|'diagno
 export const defaultRates:Record<RateCategory,number>={global:300,prepare:40,read:120,tracking:30,estimate:12,diagnostics:4,authorization:20,internal:120};
 export interface SecurityOptions {maintenance?:boolean;trustProxyCidrs?:string;internalApiCidrs?:string;internalToken?:string;httpsOnly?:boolean;operationTimeoutMs?:number;maxOperations?:number;maxRpcCalls?:number;rates?:Partial<Record<RateCategory,number>>;windowMs?:number;maxRateKeys?:number;now?:()=>number}
 export class ApiSecurity {
+  rpcSession:undefined|(<T>(work:()=>Promise<T>)=>Promise<T>);
   readonly budget:OperationBudget;
   readonly trust:string[];
   private readonly buckets=new Map<string,{count:number;expires:number}>();
@@ -92,5 +94,5 @@ export class ApiSecurity {
     this.consume(key+':global',this.options.rates?.global??defaultRates.global);
     this.consume(key+':'+category,this.options.rates?.[category]??defaultRates[category]);next();
   }catch(error){if(error instanceof ApiError&&error.status===429)res.setHeader('Retry-After',String(Math.ceil((this.options.windowMs??60000)/1000)));next(error);}};
-  endpoint(work:(req:Request)=>Promise<unknown>|unknown,status=200):RequestHandler{return async(req,res)=>{const data=await this.budget.run(async()=>work(req));res.status(status).json(data);};}
+  endpoint(work:(req:Request)=>Promise<unknown>|unknown,status=200):RequestHandler{return async(req,res)=>{const data=await this.budget.run(()=>this.rpcSession?this.rpcSession(async()=>work(req)):Promise.resolve(work(req)));res.status(status).json(data);};}
 }

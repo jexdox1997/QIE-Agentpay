@@ -82,6 +82,14 @@
         {
           "key": "MAX_RPC_CALLS_PER_OPERATION",
           "value": "120"
+        },
+        {
+          "key": "MONITOR_TIMEOUT_MS",
+          "value": "15000"
+        },
+        {
+          "key": "EVENT_SCAN_BLOCKS",
+          "value": "25"
         }
       ]
     },
@@ -132,6 +140,10 @@
         },
         {
           "key": "CLOUD_POLLING_ENABLED",
+          "value": "false"
+        },
+        {
+          "key": "AI_ENABLED",
           "value": "false"
         },
         {

@@ -37,15 +37,25 @@ export function invoiceRoutes(service: InvoiceService, botToken: string | undefi
   router.post('/api/invoices/:invoiceId/transactions', security.endpoint(req=>service.submit(req.params.invoiceId,req.body),202));
   router.post('/api/invoices/:invoiceId/authorize-notifications', security.endpoint(req=>service.authorize(req.params.invoiceId,req.body)));
   router.use('/internal', (req, _res, next) => trusted(req) ? next() : next(new ApiError(403, 'BOT_AUTH_REQUIRED', 'Trusted bot authentication required.')));
-  router.post('/internal/notifications/claim', security.endpoint(()=>service.claimNotifications()));
+  router.post('/internal/notifications/claim', security.endpoint(req=>{const {owner}=valid(z.object({owner:z.uuid()}).strict(),req.body);return service.claimNotifications(owner);}));
+  router.post('/internal/monitor/tick',security.endpoint(req=>{valid(z.object({}).strict(),req.body);return service.monitor();}));
+  router.post('/internal/events/tick',security.endpoint(req=>{valid(z.object({}).strict(),req.body);return service.scanEvents();}));
+  router.post('/internal/notifications/review',security.endpoint(req=>{const body=valid(z.object({after:invoiceId.optional(),limit:z.number().int().min(1).max(25).default(10)}).strict(),req.body);return{items:service.reliability.review(body.after,body.limit)};}));
+  router.post('/internal/notifications/:invoiceId/begin',security.endpoint(req=>{const {owner,lease}=valid(z.object({owner:z.uuid(),lease:z.uuid()}).strict(),req.body);return service.beginDelivery(valid(invoiceId,req.params.invoiceId),owner,lease);}));
+  router.post('/internal/notifications/:invoiceId/result',security.endpoint(req=>{
+    const body=valid(z.object({owner:z.uuid(),lease:z.uuid(),outcome:z.enum(['sent','retry','failed','ambiguous']),messageId:z.number().int().positive().safe().optional(),retryAfter:z.number().int().min(1).max(3600).optional()}).strict(),req.body);
+    service.reliability.result(valid(invoiceId,req.params.invoiceId),body.owner,body.lease,body.outcome,body.messageId,body.retryAfter);return{acknowledged:true};
+  }));
+  router.post('/internal/notifications/:invoiceId/reconcile',security.endpoint(req=>{
+    const body=valid(z.object({decision:z.enum(['mark_sent','retry','cancel','acknowledge_reorg']),acceptDuplicateRisk:z.boolean().default(false),messageId:z.number().int().positive().safe().optional()}).strict(),req.body);
+    service.reliability.reconcile(valid(invoiceId,req.params.invoiceId),body.decision,body.acceptDuplicateRisk,body.messageId);return{reconciled:true};
+  }));
   router.post('/internal/preparations/cleanup',security.endpoint(req=>service.cleanup(req.body)));
   for(const action of ['acquire','renew','release']as const)router.post('/internal/bot-lease/'+action,security.endpoint(req=>{
     const {owner}=valid(z.object({owner:z.uuid()}).strict(),req.body);
     if(!service.store.lease(owner,action))throw new ApiError(409,'POLLER_LEASE_BUSY','Polling ownership is unavailable.');
     return{owned:action!=='release',ttlMs:120000};
   }));
-  router.post('/internal/notifications/:invoiceId/ack', (req, res) => {
-    service.store.ack(valid(invoiceId, req.params.invoiceId)); res.json({ acknowledged: true });
-  });
+  router.post('/internal/notifications/:invoiceId/ack',()=>{throw new ApiError(409,'DELIVERY_PROTOCOL_REQUIRED','Use the fenced delivery result protocol.');});
   return router;
 }

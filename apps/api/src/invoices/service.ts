@@ -9,8 +9,14 @@ import { estimateTransaction, FeeDiagnosticError } from './fee-estimate.js';
 import { contractAbi, contractRuntimeHash } from './abi.js';
 import { probeProvider } from './provider-diagnostics.js';
 import { localCompatibilityQuote } from './local-compatibility.js';
+import {ReliabilityStore} from './reliability-store.js';
+import {EventScanner} from './event-scanner.js';
+import {OperationBudget} from '../security.js';
 
 export class InvoiceService {
+  readonly reliability:ReliabilityStore;
+  readonly scanner:EventScanner;
+  private readonly monitorBudget:OperationBudget;
   async localCompatibility(id: unknown, input: unknown) {
     if(this.chain.chainId!==31337||!this.experimentalLocalCompatibility)throw new ApiError(403,'LOCAL_ONLY','Experimental compatibility is restricted to loopback local Hardhat chain 31337.');
     const quote=await this.estimate(id,input);
@@ -23,7 +29,11 @@ export class InvoiceService {
     return { quote, anchor, backend: await probeProvider({request:(method, params)=>this.chain.provider.send(method,params)}, quote.transaction, anchor) };
   }
   constructor(readonly chain: InvoiceChain, readonly store: InvoiceStore, readonly webOrigin: string, readonly experimentalLocalCompatibility=false,
-    readonly preparationPolicy={globalLimit:10000,merchantLimit:100,retentionSeconds:7*86400}) {}
+    readonly preparationPolicy={globalLimit:10000,merchantLimit:100,retentionSeconds:7*86400},readonly reliabilityPolicy={monitorTimeoutMs:15000,scanBlocks:25}) {
+      this.monitorBudget=new OperationBudget(reliabilityPolicy.monitorTimeoutMs,4,60);
+      this.reliability=new ReliabilityStore(store);this.scanner=new EventScanner(chain,this.reliability,reliabilityPolicy.scanBlocks);
+      chain.hintSource=id=>this.reliability.hints(this.scanner.key,id);
+    }
   config() { return { chainId: this.chain.chainId, contractAddress: this.chain.contractAddress,
     publicWebOrigin:this.webOrigin,
     runtimeHash: contractRuntimeHash, confirmations: this.chain.confirmations, startBlock:this.chain.startBlock, abi: contractAbi,
@@ -56,7 +66,7 @@ export class InvoiceService {
       transaction: { chainId: invoice.chainId, from: invoice.merchant, to: invoice.contractAddress, value: '0',
         data: invoiceInterface.encodeFunctionData('createInvoice', [invoice.invoiceId, invoice.merchant, invoice.amountWei, invoice.expiresAt]) } };
   }
-  async read(input: unknown) {
+  async read(input: unknown,includeAttempts=true) {
     const id = valid(invoiceId, input);
     const prepared = this.store.get(id);
     if (prepared && (prepared.chainId !== this.chain.chainId || prepared.contractAddress !== this.chain.contractAddress)) {
@@ -66,17 +76,17 @@ export class InvoiceService {
     if (current.status === 'missing') {
       if (!prepared) throw new ApiError(404, 'INVOICE_NOT_FOUND', 'Invoice does not exist on chain or in local preparations.');
       return { ...this.prepared(prepared), preparationExpired: prepared.expiresAt <= Math.floor(Date.now() / 1000),
-        transactions: await this.transactions(prepared) };
+        transactions: includeAttempts?await this.transactions(prepared):[] };
     }
     if (prepared && (current.merchant !== prepared.merchant || current.amountWei !== prepared.amountWei || current.expiresAt !== prepared.expiresAt)) {
       throw new ApiError(409, 'INVOICE_MISMATCH', 'On-chain invoice does not match the local preparation.');
     }
-    if(prepared)this.store.markVerified(id);
+    if(prepared){this.store.markVerified(id);this.reliability.monitorResult(id,true);}
     return { invoiceId: id, ...current, amount: formatEther(BigInt(current.amountWei!)),
       description: prepared?.description ?? null, chainId: this.chain.chainId, contractAddress: this.chain.contractAddress,
       confirmed: true, notificationMessage: prepared?.chatId && !prepared.notificationAuthorized ? this.message(prepared) : null,
       notificationAuthorization:this.notificationAuthorization(prepared),
-      paymentUrl: `${this.webOrigin}/wallet/#${id}`, transactions: prepared ? await this.transactions(prepared, current) : [] };
+      paymentUrl: `${this.webOrigin}/wallet/#${id}`, transactions: prepared&&includeAttempts ? await this.transactions(prepared, current) : [] };
   }
   async transactions(prepared: PreparedInvoice, current?: Awaited<ReturnType<InvoiceChain['snapshot']>>) {
     const result=[];
@@ -145,20 +155,31 @@ export class InvoiceService {
     invoice.notificationAuthorized = true; this.store.save(invoice);
     return { authorized: true };
   }
-  async claimNotifications() {
-    const candidates: Array<{ local: PreparedInvoice; payment: NonNullable<Awaited<ReturnType<InvoiceChain['snapshot']>>['payment']> }> = [];
-    const claimed: Array<{ invoiceId: string; chatId: string; text: string }> = [];
-    for (const local of this.store.all()) {
-      if (!local.chatId || !local.notificationAuthorized || local.chainId !== this.chain.chainId || local.contractAddress !== this.chain.contractAddress) continue;
-      const current = await this.read(local.invoiceId);
-      if (current.status !== 'paid' || !('payment' in current) || !current.payment) continue;
-      candidates.push({ local, payment: current.payment });
-    }
-    // Finish all fallible reads before durably claiming a batch for delivery.
-    for (const { local, payment } of candidates) {
-      if (this.store.claim(local.invoiceId, payment.transactionHash)) claimed.push({ invoiceId: local.invoiceId, chatId: local.chatId!,
-        text: `Verified QIE payment\nInvoice: ${local.invoiceId}\nAmount: ${formatEther(BigInt(local.amountWei))} QIE\nTransaction: ${payment.transactionHash}\nConfirmations: ${payment.confirmations}` });
-    }
-    return { notifications: claimed };
+  async monitor(){
+    let failed=0,examined=0;
+    // Advance a bounded persistent page before network work, so a timeout cannot pin the cursor.
+    for(const local of this.reliability.page(this.scanner.key,1)){
+      if(local.chainId!==this.chain.chainId||local.contractAddress!==this.chain.contractAddress)continue;
+      examined++;
+      try{await this.monitorBudget.run(async()=>{const current=await this.read(local.invoiceId,false);if(current.status==='paid'&&'payment'in current&&current.payment)this.reliability.enqueue(local.invoiceId,current.payment);});}
+      catch{failed++;this.reliability.monitorResult(local.invoiceId,false);}
+    }return{examined,failed};
+  }
+  async scanEvents(){return this.monitorBudget.run(()=>this.scanner.tick());}
+  private notification(local:PreparedInvoice,hash:string,confirmations:number){return{invoiceId:local.invoiceId,chatId:local.chatId!,text:`Verified QIE payment\nInvoice: ${local.invoiceId}\nAmount: ${formatEther(BigInt(local.amountWei))} QIE\nTransaction: ${hash}\nConfirmations: ${confirmations}`};}
+  async claimNotifications(owner='00000000-0000-4000-8000-000000000001'){
+    const row=this.reliability.reserve(owner);
+    if(!row){await this.monitor();return{notifications:[],ready:this.reliability.ready()};}
+    const local=this.store.get(row.id);
+    if(!local?.chatId||!local.notificationAuthorized||local.chainId!==this.chain.chainId||local.contractAddress!==this.chain.contractAddress){this.reliability.cancel(row.id,owner,row.token!);return{notifications:[]};}
+    return{notifications:[{invoiceId:local.invoiceId,chatId:local.chatId,text:'Fresh payment verification is required before dispatch.',lease:row.token!}]};
+  }
+  async beginDelivery(id:string,owner:string,lease:string){
+    this.reliability.owned(id,owner,lease);const local=this.store.get(id);
+    if(!local?.chatId||!local.notificationAuthorized||local.chainId!==this.chain.chainId||local.contractAddress!==this.chain.contractAddress){this.reliability.cancel(id,owner,lease);throw new ApiError(409,'DELIVERY_NOT_READY','Authorized verified payment required.');}
+    const current=await this.read(id,false);
+    const latest=this.store.get(id);
+    if(current.status!=='paid'||!('payment'in current)||!current.payment||!latest?.notificationAuthorized||latest.chatId!==local.chatId||latest.subscription!==local.subscription){this.reliability.cancel(id,owner,lease);throw new ApiError(409,'DELIVERY_NOT_READY','Authorized verified payment required.');}
+    this.reliability.begin(id,owner,lease,current.payment);return this.notification(local,current.payment.transactionHash,current.payment.confirmations);
   }
 }

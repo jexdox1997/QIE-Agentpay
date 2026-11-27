@@ -7,9 +7,12 @@ import { quantitySchema, ReadRpcClient } from './rpc.js';
 const addressSchema = z.string().regex(/^0x[0-9a-fA-F]{40}$/).refine(isAddress);
 
 export class BlockchainService {
-  constructor(private readonly rpc: ReadRpcClient, private readonly timeoutMs: number, private readonly chainId: number = QIE_CHAIN_ID) {}
+  constructor(private readonly rpc: Pick<ReadRpcClient,'request'> & {prepare?:()=>Promise<void>}, private readonly timeoutMs: number, private readonly chainId: number = QIE_CHAIN_ID) {}
 
   private async bounded<T>(operation: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    // The managed transport's identity/checkpoint work is charged to the outer
+    // Phase 6A operation budget, rather than consuming this business-read timer.
+    await this.rpc.prepare?.();
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<never>((_, reject) => {

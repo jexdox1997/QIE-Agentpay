@@ -52,17 +52,18 @@ it('Phase 5 local invoice-to-payment: receipt proofs, incorrect/duplicate paymen
     await assert.rejects(()=>buildAction(wallet(customer.address),service.config(),prepared,'pay'),/paid or expired/);
     const original=chain.provider.getTransactionReceipt.bind(chain.provider);
     chain.provider.getTransactionReceipt=async()=>null;
-    await assert.rejects(()=>service.claimNotifications(),/receipt/);
+    assert.deepEqual((await service.claimNotifications()).notifications,[]);
     chain.provider.getTransactionReceipt=original;
+    await service.read(prepared.invoiceId);
     store.close(); store=new InvoiceStore(path); service=new InvoiceService(chain,store,'http://127.0.0.1:3000');
     const sent: string[]=[];
-    const notifier=new PaymentNotifier({claimNotifications:()=>service.claimNotifications(),ackNotification:async()=>{
+    const notifier=new PaymentNotifier({claimNotifications:owner=>service.claimNotifications(owner),beginNotification:(id,owner,lease)=>service.beginDelivery(id,owner,lease),notificationResult:async()=>{
       // Simulate a lost acknowledgement after Telegram accepted the message.
       throw new Error('Simulated acknowledgement failure');
-    }},async(_chat,text)=>{sent.push(text);});
+    }},async(_chat,text)=>{sent.push(text);return{message_id:1};});
     await notifier.tick(); assert.equal(sent.length,1); assert.ok(sent[0]!.includes(tx.hash));
     assert.deepEqual((await service.claimNotifications()).notifications,[]);
-    const restartedNotifier=new PaymentNotifier({claimNotifications:()=>service.claimNotifications(),ackNotification:async()=>({acknowledged:true as const})},async(_chat,text)=>{sent.push(text);});
+    const restartedNotifier=new PaymentNotifier({claimNotifications:owner=>service.claimNotifications(owner),beginNotification:(id,owner,lease)=>service.beginDelivery(id,owner,lease),notificationResult:async()=>({acknowledged:true as const})},async(_chat,text)=>{sent.push(text);return{message_id:2};});
     await restartedNotifier.tick(); assert.equal(sent.length,1);
     // Restart during the ambiguous sending window: do not issue a duplicate.
     store.close(); store=new InvoiceStore(path); service=new InvoiceService(chain,store,'http://127.0.0.1:3000');

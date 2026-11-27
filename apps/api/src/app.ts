@@ -7,9 +7,10 @@ import { fileURLToPath } from 'node:url';
 import {ApiSecurity,type SecurityOptions} from './security.js';
 import type {ReadinessProbe} from './readiness.js';
 
-export function createApp(blockchain: BlockchainService, invoices?: InvoiceService, botToken?: string, options:SecurityOptions={},readiness?:ReadinessProbe) {
+export function createApp(blockchain: BlockchainService, invoices?: InvoiceService, botToken?: string, options:SecurityOptions={},readiness?:ReadinessProbe,rpcSession?:<T>(work:()=>Promise<T>)=>Promise<T>) {
   const app = express();
   const security=new ApiSecurity(options);
+  security.rpcSession=rpcSession;
   app.set('trust proxy',security.trust.length?security.trust:false);
   app.use(security.middleware);
   app.disable('x-powered-by');

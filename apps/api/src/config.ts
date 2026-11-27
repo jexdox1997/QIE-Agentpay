@@ -12,6 +12,8 @@ const environmentSchema = z.object({
   MAX_ACTIVE_OPERATIONS:z.coerce.number().int().min(1).max(64).default(16),
   MAX_RPC_CONCURRENCY:z.coerce.number().int().min(1).max(32).default(8),
   MAX_RPC_CALLS_PER_OPERATION:z.coerce.number().int().min(10).max(500).default(120),
+  MONITOR_TIMEOUT_MS:z.coerce.number().int().min(100).max(15000).default(15000),
+  EVENT_SCAN_BLOCKS:z.coerce.number().int().min(1).max(25).default(25),
   PREPARATION_GLOBAL_QUOTA:z.coerce.number().int().min(1).max(100000).default(10000),
   PREPARATION_MERCHANT_QUOTA:z.coerce.number().int().min(1).max(10000).default(100),
   PREPARATION_RETENTION_DAYS:z.coerce.number().int().min(7).max(365).default(7),

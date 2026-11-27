@@ -77,12 +77,14 @@ export class ApiClient {
     return result;
   }
 
-  async prepareInvoice(merchant: string, amount: string, minutes: string, description: string, chatId: string) {
+  async prepareInvoice(merchant: string, amount: string, minutes: string, description: string, chatId: string, absoluteExpiry?:number) {
     if (!addressSchema.safeParse(merchant).success || /^0x0{40}$/i.test(merchant) || !/^(0|[1-9][0-9]*)(\.[0-9]{1,18})?$/.test(amount) ||
       amount.length > 80 || !/[1-9]/.test(amount) || !/^[1-9][0-9]{0,5}$/.test(minutes) || Number(minutes) > 525600 ||
       !description.trim() || description.length > 240 || /[\x00-\x1f\x7f]/.test(description)) throw new UserError('Invalid invoice input. Use /invoice <merchantAddress> <amountQIE> <expiryMinutes> <description>.');
+    const expiresAt=absoluteExpiry??Math.floor(Date.now()/1000)+Number(minutes)*60;
+    if(!Number.isSafeInteger(expiresAt)||expiresAt<=Math.floor(Date.now()/1000)||expiresAt>Math.floor(Date.now()/1000)+31536000)throw new UserError('Invalid invoice expiry.');
     const result = await this.get('/api/invoices/prepare', invoiceSchema, { merchant: getAddress(merchant), amount,
-      description, expiresAt: Math.floor(Date.now() / 1000) + Number(minutes) * 60,
+      description, expiresAt,
       ...(this.botToken ? { notificationChatId: chatId } : {}) });
     if (getAddress(result.merchant) !== getAddress(merchant) || result.status !== 'prepared' || result.confirmed) throw new UserError(invalidResponse);
     return result;
@@ -95,10 +97,12 @@ export class ApiClient {
   }
   signingLink(id: string) { if(!/^0x[0-9a-f]{64}$/.test(id))throw new UserError('Invalid invoice link.');return new URL(`/wallet/#${id}`, this.publicWebOrigin??this.baseUrl).href; }
   pollingLease(action:'acquire'|'renew'|'release',owner:string){return this.get('/internal/bot-lease/'+action,z.object({owned:z.boolean(),ttlMs:z.literal(120000)}),{owner});}
-  claimNotifications() { return this.get('/internal/notifications/claim', z.object({ notifications: z.array(z.object({
-    invoiceId: z.string().regex(/^0x[0-9a-f]{64}$/), chatId: z.string().regex(/^[1-9][0-9]{0,19}$/), text: z.string().max(2000),
-  })) }), {}); }
-  ackNotification(id: string) { return this.get(`/internal/notifications/${id}/ack`, z.object({ acknowledged: z.literal(true) }), {}); }
+  scanEvents(){return this.get('/internal/events/tick',z.object({scanned:z.number().int().optional(),rewound:z.boolean().optional()}),{});}
+  claimNotifications(owner:string) { return this.get('/internal/notifications/claim', z.object({ notifications: z.array(z.object({
+    invoiceId: z.string().regex(/^0x[0-9a-f]{64}$/), chatId: z.string().regex(/^[1-9][0-9]{0,19}$/), text: z.string().max(2000),lease:z.uuid(),
+  })),ready:z.boolean().optional() }), {owner}); }
+  beginNotification(id:string,owner:string,lease:string){return this.get(`/internal/notifications/${id}/begin`,z.object({invoiceId:z.string(),chatId:z.string(),text:z.string().max(2000)}),{owner,lease});}
+  notificationResult(id:string,owner:string,lease:string,outcome:'sent'|'retry'|'failed'|'ambiguous',messageId?:number,retryAfter?:number){return this.get(`/internal/notifications/${id}/result`,z.object({acknowledged:z.literal(true)}),{owner,lease,outcome,...(messageId?{messageId}:{}),...(retryAfter?{retryAfter}:{})});}
 }
 
 const proof = z.object({ transactionHash: z.string().regex(/^0x[0-9a-fA-F]{64}$/), confirmations: z.number().int().min(1) });

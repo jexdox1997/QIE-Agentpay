@@ -72,7 +72,7 @@ test('missing, extra, invalid, checksum-invalid and secret-shaped inputs never r
   const { send, calls } = fixture();
   for (const input of ['/balance', `/balance ${address} extra`, '/balance alice.eth', '/balance invalid', `/balance 0x${'1'.repeat(64)}`, '/balance 0x52908400098527886E0F7030069857D2E4169Ee7', '/balance dummy seed phrase words']) {
     const text = await send(input);
-    assert.match(text, /Usage:|Invalid wallet address/);
+    assert.match(text, /Usage:|Invalid wallet address|Sensitive-looking input/);
     assert.ok(!text.includes('dummy seed phrase words'));
   }
   assert.equal(calls.length, 0);

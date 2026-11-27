@@ -3,6 +3,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {closeSync,existsSync,fsyncSync,linkSync,lstatSync,openSync,readFileSync,realpathSync,unlinkSync,writeFileSync} from 'node:fs';
 import {dirname,resolve} from 'node:path';
 const columns:Record<string,string[]>={invoices:['id','body'],submitted:['invoice','hash','kind'],notifications:['id','hash','state'],invoice_security:['id'],worker_leases:['name','owner','expires']};
+Object.assign(columns,{notification_outbox:['id','hash','block','block_hash','state','owner','token','lease_until','next_at','attempts','message_id','review'],delivery_attempts:['id','invoice','owner','outcome','at','message_id'],scan_cursors:['id','block','hash'],event_hints:['id','deployment','invoice','hash','block','block_hash','kind'],monitor_cursors:['id','after_id'],monitor_failures:['id','next_at','failures']});
 function present(path:string){try{lstatSync(path);return true;}catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')return false;throw error;}}
 function regular(path:string){if(!lstatSync(path).isFile()||lstatSync(path).isSymbolicLink())throw Error('Regular database file required.');}
 function fresh(path:string){for(const suffix of ['', '-wal','-shm','-journal','.manifest.json'])if(present(path+suffix))throw Error('Destination or sidecar already exists; restore only to a new path.');if(realpathSync(dirname(path))!==dirname(path))throw Error('Destination directory must not use symlinks.');}
@@ -26,8 +27,8 @@ export function inspectDatabase(path:string,expected?:{chainId:number;contractAd
       if(expected&&(body.chainId!==expected.chainId||typeof body.contractAddress!=='string'||body.contractAddress.toLowerCase()!==expected.contractAddress.toLowerCase()))throw Error('Database contains another deployment. Do not activate it.');}
     hash.update(table);for(const row of rows)hash.update(JSON.stringify(row));
   }
-  for(const table of ['submitted','notifications','invoice_security'])if(tables.includes(table)){
-    const key=table==='submitted'?'invoice':'id';if(db.prepare(`SELECT 1 FROM ${table} LEFT JOIN invoices ON invoices.id=${table}.${key} WHERE invoices.id IS NULL LIMIT 1`).get())throw Error('Orphaned invoice records.');
+  for(const table of ['submitted','notifications','invoice_security','notification_outbox','delivery_attempts','monitor_failures'])if(tables.includes(table)){
+    const key=table==='submitted'||table==='delivery_attempts'?'invoice':'id';if(db.prepare(`SELECT 1 FROM ${table} LEFT JOIN invoices ON invoices.id=${table}.${key} WHERE invoices.id IS NULL LIMIT 1`).get())throw Error('Orphaned invoice records.');
   }
   return{logicalDigest:hash.digest('hex'),version};
  }finally{db.close();}

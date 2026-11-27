@@ -14,6 +14,7 @@ export interface ChainInvoice {
   payer?: string; paidAt?: number; creation?: VerifiedEvent; payment?: VerifiedEvent;
 }
 export class InvoiceChain {
+  hintSource:((id:string)=>string[])|undefined;
   private readonly receiptHints=new Map<string,string[]>();
   readonly contractAddress: string;
   constructor(readonly provider: InvoiceProvider, readonly chainId: 31337 | 1983, contractAddress: string,
@@ -70,7 +71,7 @@ export class InvoiceChain {
         }
     };
     // Hashes are hints only. Re-read state, receipt, canonical block and code on every read.
-    for(const hash of [...new Set([...(this.receiptHints.get(id)??[]),...hashes])].filter(hash=>/^0x[0-9a-f]{64}$/i.test(hash)).slice(0,20)){
+    for(const hash of [...new Set([...(this.receiptHints.get(id)??[]),...(this.hintSource?.(id)??[]),...hashes])].filter(hash=>/^0x[0-9a-f]{64}$/i.test(hash)).slice(0,20)){
       const receipt=await this.provider.getTransactionReceipt(hash);
       if(receipt&&receipt.hash.toLowerCase()===hash.toLowerCase())for(const log of receipt.logs)await acceptLog(log,receipt);
       if(result.creation&&(result.status!=='paid'||result.payment))break;

@@ -206,6 +206,11 @@ test('merchant/customer HTTP flow retains consent, exact payment intent, proof-b
  payTx.value=BigInt(p.amountWei);await request(f.app).post(`/api/invoices/${p.invoiceId}/transactions`).send({hash:paidHash,kind:'pay'}).expect(202);
  f.chain.current={...f.chain.current,status:'paid',payer:contract,paidAt:1,payment:{...proof,transactionHash:paidHash}};
  const paid=await request(f.app).get(`/api/invoices/${p.invoiceId}/payment`).expect(200);assert.equal(paid.body.payable,false);assert.equal(paid.body.status,'paid');
- const first=await request(f.app).post('/internal/notifications/claim').set('Authorization','Bearer '+token).send({}).expect(200);assert.equal(first.body.notifications.length,1);
- const again=await request(f.app).post('/internal/notifications/claim').set('Authorization','Bearer '+token).send({}).expect(200);assert.equal(again.body.notifications.length,0);f.store.close();
+ const workerOwner='11111111-1111-4111-8111-111111111111';
+ await request(f.app).post('/internal/monitor/tick').set('Authorization','Bearer '+token).send({}).expect(200);
+ const first=await request(f.app).post('/internal/notifications/claim').set('Authorization','Bearer '+token).send({owner:workerOwner}).expect(200);assert.equal(first.body.notifications.length,1);
+ const lease=first.body.notifications[0].lease;
+ await request(f.app).post(`/internal/notifications/${p.invoiceId}/begin`).set('Authorization','Bearer '+token).send({owner:workerOwner,lease}).expect(200);
+ await request(f.app).post(`/internal/notifications/${p.invoiceId}/result`).set('Authorization','Bearer '+token).send({owner:workerOwner,lease,outcome:'sent',messageId:1}).expect(200);
+ const again=await request(f.app).post('/internal/notifications/claim').set('Authorization','Bearer '+token).send({owner:workerOwner}).expect(200);assert.equal(again.body.notifications.length,0);f.store.close();
 });
