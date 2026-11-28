@@ -18,6 +18,7 @@ const balanceSchema = z.object({
 const errorSchema = z.object({ error: z.object({ code: z.string(), message: z.string() }) });
 
 export class UserError extends Error {}
+export class PollingLeaseBusyError extends UserError {}
 const unavailable = 'The QIE service is unavailable right now. Please try again shortly.';
 const timeout = 'The QIE service took too long to respond. Please try again.';
 const invalidResponse = 'The QIE service returned an unexpected response. Please try again later.';
@@ -25,8 +26,11 @@ const invalidResponse = 'The QIE service returned an unexpected response. Please
 export class ApiClient {
   constructor(private readonly baseUrl: string, private readonly timeoutMs = 7000, private readonly fetcher: typeof fetch = fetch, private readonly botToken?: string,private readonly expectedChainId?:31337|1983|1990,private readonly publicWebOrigin?:string) {}
 
-  private async get<T>(path: string, schema: z.ZodType<T>, body?: unknown): Promise<T> {
+  private async get<T>(path: string, schema: z.ZodType<T>, body?: unknown, signal?:AbortSignal): Promise<T> {
     const controller = new AbortController();
+    let rejectAbort:((error:UserError)=>void)|undefined;
+    const cancelled=new Promise<never>((_resolve,reject)=>{rejectAbort=reject;});
+    const abort=()=>{controller.abort();rejectAbort?.(new UserError(timeout));};signal?.addEventListener('abort',abort,{once:true});if(signal?.aborted)abort();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
@@ -47,6 +51,7 @@ export class ApiClient {
       if (!response.ok) {
         const parsed = errorSchema.safeParse(responseBody);
         const code = parsed.success ? parsed.data.error.code : '';
+        if(path==='/internal/bot-lease/acquire'&&response.status===409&&code==='POLLER_LEASE_BUSY')throw new PollingLeaseBusyError('Polling ownership is temporarily unavailable.');
         if (response.status === 504 || code === 'RPC_TIMEOUT') throw new UserError(timeout);
         if (code === 'RPC_CHAIN_MISMATCH') throw new UserError('The QIE service is connected to the wrong network. Please try again later.');
         if (code === 'INVALID_ADDRESS') throw new UserError('That wallet address is invalid. Use /balance followed by a public EVM address.');
@@ -59,12 +64,12 @@ export class ApiClient {
       if(this.expectedChainId!==undefined&&parsed.data&&typeof parsed.data==='object'&&'chainId'in parsed.data&&parsed.data.chainId!==this.expectedChainId)throw new UserError('The QIE service is connected to the wrong network. Please try again later.');
       return parsed.data;
     };
-    try { return await Promise.race([operation(), deadline]); }
+    try { return await Promise.race([operation(), deadline,cancelled]); }
     catch (error) {
       if (controller.signal.aborted) throw new UserError(timeout);
       if (error instanceof UserError) throw error;
       throw new UserError(unavailable);
-    } finally { clearTimeout(timer); }
+    } finally { clearTimeout(timer); signal?.removeEventListener('abort',abort); }
   }
 
   network() { return this.get('/api/network', networkSchema); }
@@ -96,7 +101,7 @@ export class ApiClient {
     return value;
   }
   signingLink(id: string) { if(!/^0x[0-9a-f]{64}$/.test(id))throw new UserError('Invalid invoice link.');return new URL(`/wallet/#${id}`, this.publicWebOrigin??this.baseUrl).href; }
-  pollingLease(action:'acquire'|'renew'|'release',owner:string){return this.get('/internal/bot-lease/'+action,z.object({owned:z.boolean(),ttlMs:z.literal(120000)}),{owner});}
+  pollingLease(action:'acquire'|'renew'|'release',owner:string,signal?:AbortSignal){return this.get('/internal/bot-lease/'+action,z.object({owned:z.boolean(),ttlMs:z.literal(120000)}),{owner},signal);}
   scanEvents(){return this.get('/internal/events/tick',z.object({scanned:z.number().int().optional(),rewound:z.boolean().optional()}),{});}
   claimNotifications(owner:string) { return this.get('/internal/notifications/claim', z.object({ notifications: z.array(z.object({
     invoiceId: z.string().regex(/^0x[0-9a-f]{64}$/), chatId: z.string().regex(/^[1-9][0-9]{0,19}$/), text: z.string().max(2000),lease:z.uuid(),

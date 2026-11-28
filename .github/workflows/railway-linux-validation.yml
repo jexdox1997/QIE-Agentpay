@@ -1,0 +1,30 @@
+name: Railway Linux container validation
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: railway-linux-validation
+  cancel-in-progress: false
+jobs:
+  validate:
+    # Standard public-repository runner only; no paid/private runner fallback.
+    if: github.event.repository.private == false && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Build production image (never publish)
+        run: docker build --tag qie-railway-ci:local .
+      - name: Run isolated container acceptance
+        run: node deploy/railway/ci/run.mjs
+      - name: Preserve sanitized results only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: railway-linux-results
+          path: .ci-results/*.json
+          if-no-files-found: warn
+          retention-days: 3

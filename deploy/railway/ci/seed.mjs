@@ -1,0 +1,17 @@
+import {readFileSync,writeFileSync,chmodSync} from 'node:fs';import {randomUUID} from 'node:crypto';
+import {paidId,preparedId,merchant,hash} from './model.mjs';
+if(process.env.QIE_CI_ISOLATED!=='true')throw Error('Disposable CI use only.');
+const {InvoiceStore}=await import('/app/apps/api/dist/invoices/store.js');
+const {ReliabilityStore}=await import('/app/apps/api/dist/invoices/reliability-store.js');
+const {AiUsageLedger}=await import('/app/apps/bot/dist/ai-usage.js');
+const manifest=JSON.parse(readFileSync('/app/apps/contracts/deployments/mainnet.json','utf8'));
+const store=new InvoiceStore('/data/invoices-mainnet.sqlite');
+for(const id of [paidId,preparedId])store.insert({invoiceId:id,merchant,amountWei:'100000000000000',description:'Synthetic CI fixture',expiresAt:2000003600,chainId:1990,contractAddress:manifest.contractAddress,chatId:id===paidId?'123':null,subscription:'ci-fixture-subscription',notificationAuthorized:id===paidId});
+store.db.prepare("INSERT INTO notifications VALUES (?,?,'sent')").run(paidId,hash(302));
+new ReliabilityStore(store);
+store.db.prepare("UPDATE notification_outbox SET block=?,block_hash=?,attempts=1,message_id=1,review=0 WHERE id=?").run(manifest.startBlock+3,hash(manifest.startBlock+3),paidId);
+store.db.prepare("INSERT INTO delivery_attempts VALUES (?,?,?,'sent',?,1)").run(randomUUID(),paidId,randomUUID(),Date.now());
+store.markVerified(paidId);store.close();
+const ledger=new AiUsageLedger('/data/ai-usage.sqlite',Date.now,true),id=randomUUID();ledger.reserve(id,512,{rpm:15,rpd:500,tpm:250000,dailyLimit:10});ledger.finish(id,'succeeded','CI_FIXTURE');ledger.close();
+writeFileSync('/data/ci-control.json',JSON.stringify({phase:'startup'}),{mode:0o666});chmodSync('/data/ci-control.json',0o666);
+console.log('Disposable fixture databases initialized.');

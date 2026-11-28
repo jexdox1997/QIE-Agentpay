@@ -1,0 +1,10 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';
+import {profile,allowed,proxyHeaders} from './profile.mjs';
+const base={PORT:'8080',PUBLIC_WEB_ORIGIN:'https://demo.up.railway.app'};
+test('maintenance defaults to safe disabled polling',()=>assert.equal(profile(base).maintenance,true));
+test('activation requires explicit singleton handover',()=>assert.throws(()=>profile({...base,RAILWAY_MAINTENANCE:'false'})));
+test('public origin and PORT reject unsafe values',()=>{for(const changes of [{PORT:'3001'},{PORT:'NaN'},{PUBLIC_WEB_ORIGIN:'http://localhost'},{PUBLIC_WEB_ORIGIN:'https://a.example/path'}])assert.throws(()=>profile({...base,...changes}));});
+test('secrets and experimental paths rejected',()=>{for(const changes of [{PRIVATE_KEY:'synthetic'},{CONFIRM_QIE_MAINNET_DEPLOYMENT:'true'},{EXPERIMENTAL_LOCAL_COMPATIBILITY:'true'},{CHAIN_ID:'1983'},{AI_USAGE_DB_PATH:'/tmp/reset.sqlite'}])assert.throws(()=>profile({...base,...changes}));});
+test('private and ambiguous paths never proxied',()=>{for(const path of ['/internal/notifications','/.env','/data/invoices-mainnet.sqlite','/wallet/../internal','/wallet/%2e%2e/internal','//internal','/api/unknown','/.checkpoint/log'])assert.equal(allowed('GET',path),false,path);});
+test('required public wallet and invoice routes allowed',()=>{for(const path of ['/health','/ready','/wallet/','/wallet/main.js','/api/network','/api/invoice-config','/api/invoices/0xabc/payment','/api/invoices/prepare','/api/wallet/0x745DEC0F5766fe154EFDeD735FC628023BF20863/balance'])assert.equal(allowed('GET',path),true,path);assert.equal(allowed('DELETE','/api/invoices'),false);});
+test('untrusted credentials and forwarded identity stripped',()=>assert.deepEqual(proxyHeaders({authorization:'synthetic','x-forwarded-for':'1.2.3.4',forwarded:'bad','x-real-ip':'bad',cookie:'bad',origin:'https://demo.up.railway.app'}),{origin:'https://demo.up.railway.app',host:'127.0.0.1:3001','x-forwarded-proto':'https'}));

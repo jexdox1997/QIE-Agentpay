@@ -65,3 +65,5 @@ apps/contracts/secrets/
 apps/contracts/keystore/
 apps/contracts/*.key
 apps/contracts/*.pem
+# Aggregate hosted-runner validation output (never fixtures or source).
+.ci-results/
