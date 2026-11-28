@@ -1,0 +1,9 @@
+{
+  "chainId": 1990,
+  "contractAddress": "0xD3bE17242Db474B165E493A33f61cD4FFB674D92",
+  "startBlock": 12230713,
+  "transactionHash": "0xf87e10fa45b515809e1e1e5fadc24fb97cfda8594f260137ce605031017b9cea",
+  "blockHash": "0xf09a2d62a5df9fa59a9732df0d3c897446aa7b7af971cac7a56289970207ba8c",
+  "runtimeHash": "0xc4acbf853a4c571cea869e202d143bda00c32c7089457e17c1ba78e69b62ad08",
+  "genesisHash": "0x29201b5e521f8560719588ff56835ba0565702dcc2f407f9ae6dfe38cd268afa"
+}
